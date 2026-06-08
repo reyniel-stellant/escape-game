@@ -1,0 +1,1902 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+<title>THE VAULT — Escape Maze</title>
+<style>
+  /* ============================================================
+     THE VAULT — a first-person "escape the maze" minigame.
+     Explore a dark dungeon, collect 3 clues that reveal the exit
+     code, reach the locked door, enter the code, beat the clock.
+     Self-contained: paste into a Webflow Embed or load via iframe.
+     All brandable text lives in the CONFIG block in the script.
+     ============================================================ */
+  :root {
+    --brand:#c8070e;        /* brand primary */
+    --brand-d:#7e0408;      /* darker (button shadow) */
+    --brand-l:#ff3b42;      /* lighter tint (readable text/borders/glow on dark) */
+    --accent:#ff3b42;       /* primary accent = brand red */
+    --accent2:#ff9d5a;      /* warm secondary accent */
+    --good:#5dff7a;         /* success (kept) */
+    --bad:#ff5a3c;          /* danger (kept) */
+  }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html,body { height:100%; }
+  #er-root {
+    position:relative; width:100%; aspect-ratio:16/10; max-width:960px;
+    margin:0 auto; background:#000; overflow:hidden;
+    font-family:"Trebuchet MS", system-ui, sans-serif; color:#fff;
+    user-select:none; border-radius:10px; box-shadow:0 18px 60px rgba(0,0,0,.6);
+    touch-action:none; overscroll-behavior:none; -webkit-tap-highlight-color:transparent;
+  }
+  #er-canvas { display:block; width:100%; height:100%; image-rendering:pixelated; cursor:crosshair; }
+
+  /* ---- HUD ---- */
+  #er-hud {
+    position:absolute; left:0; right:0; top:0; height:50px;
+    display:flex; align-items:center; justify-content:space-between;
+    padding:0 56px 0 16px; gap:10px; pointer-events:none;   /* right pad clears the ✕ exit button */
+    background:linear-gradient(180deg, rgba(8,8,12,.9) 0%, rgba(8,8,12,.5) 70%, transparent 100%);
+    text-shadow:0 2px 6px #000; font-weight:800; letter-spacing:1px;
+  }
+  .er-stat { display:flex; align-items:center; gap:7px; }
+  .er-stat .lbl { color:var(--accent); font-size:10px; opacity:.85; }
+  .er-stat .val { font-size:20px; }
+  #er-time .val { color:#fff; font-variant-numeric:tabular-nums; }
+  #er-time.warn .val { color:var(--bad); }
+  #er-clues .val { color:var(--accent2); }
+  #er-code { gap:4px; }
+  #er-code .slot {
+    width:22px; height:28px; border:2px solid rgba(127,227,255,.4); border-radius:4px;
+    display:flex; align-items:center; justify-content:center;
+    font-size:18px; font-weight:900; color:var(--accent2); background:rgba(0,0,0,.3);
+  }
+  #er-code .slot.filled { border-color:var(--accent2); box-shadow:0 0 8px rgba(255,157,90,.5); }
+
+  /* ---- Minimap ---- */
+  #er-map {
+    position:absolute; top:58px; right:10px; width:118px; height:118px; z-index:5;
+    display:none; image-rendering:pixelated; border-radius:6px;
+    background:rgba(8,9,13,.66); border:1px solid rgba(200,7,14,.55);
+    box-shadow:0 4px 14px rgba(0,0,0,.5);
+  }
+  #er-map.on { display:block; }
+
+  /* ---- Mute toggle ---- */
+  #er-mute {
+    position:absolute; top:58px; left:10px; z-index:9; display:none;
+    width:32px; height:32px; padding:0; cursor:pointer; font-size:15px; line-height:30px;
+    border-radius:6px; color:#fff; background:rgba(8,9,13,.66);
+    border:1px solid rgba(200,7,14,.55); box-shadow:0 4px 14px rgba(0,0,0,.5);
+  }
+  #er-mute.on { display:block; }
+  #er-mute.muted { opacity:.6; border-color:rgba(255,90,60,.6); }
+
+  /* ---- Language toggle (visible on menus) ---- */
+  #er-lang {
+    position:absolute; top:12px; right:12px; z-index:12; cursor:pointer;
+    padding:6px 12px; font-family:inherit; font-weight:800; font-size:12px; letter-spacing:1px;
+    color:#fff; background:rgba(8,9,13,.8); border:1px solid var(--brand-l); border-radius:6px;
+  }
+  #er-lang.hidden { display:none; }
+
+  /* ---- Exit-to-menu button (during play) ---- */
+  #er-quit {
+    position:absolute; top:12px; right:12px; z-index:11; display:none;
+    width:34px; height:34px; padding:0; cursor:pointer; font-size:17px; line-height:32px; font-weight:900;
+    border-radius:8px; color:#fff; background:rgba(20,8,8,.78);
+    border:1px solid rgba(255,90,60,.7); box-shadow:0 4px 14px rgba(0,0,0,.5);
+  }
+  #er-quit.on { display:block; }
+  #er-quit:active { transform:scale(.92); }
+
+  /* ---- Touch look layer: drag to turn, tap to shoot ---- */
+  #er-look { position:absolute; inset:0; z-index:7; display:none; touch-action:none; }
+  #er-look.on { display:block; }
+
+  /* ---- Fullscreen toggle (top-left) ---- */
+  #er-full {
+    position:absolute; top:12px; left:12px; z-index:12; cursor:pointer;
+    width:34px; height:34px; padding:0; font-size:16px; line-height:32px; font-weight:900;
+    border-radius:8px; color:#fff; background:rgba(8,9,13,.8);
+    border:1px solid var(--brand-l); box-shadow:0 4px 14px rgba(0,0,0,.5);
+  }
+  #er-full:active { transform:scale(.92); }
+  /* when fullscreen, fill the screen and drop the 16:10 letterbox */
+  #er-root:fullscreen, #er-root:-webkit-full-screen {
+    max-width:none; width:100vw; height:100vh; aspect-ratio:auto; border-radius:0;
+  }
+  /* gentle nudge to rotate / go fullscreen on a portrait phone */
+  #er-rotate {
+    position:absolute; left:0; right:0; top:0; z-index:13; display:none;
+    padding:6px 10px; text-align:center; font-size:11px; font-weight:700; letter-spacing:.5px;
+    color:#fff; background:rgba(200,7,14,.85);
+  }
+  #er-rotate.on { display:block; }
+
+  /* ---- Interaction prompt ---- */
+  #er-prompt {
+    position:absolute; left:50%; top:62%; transform:translateX(-50%);
+    background:rgba(8,8,12,.8); border:1px solid var(--accent); border-radius:8px;
+    padding:8px 16px; font-weight:800; letter-spacing:1px; font-size:14px;
+    color:var(--accent); display:none; pointer-events:none; text-shadow:0 1px 3px #000;
+    animation:erPulse 1.2s ease-in-out infinite;
+  }
+  #er-prompt.show { display:block; }
+  @keyframes erPulse { 0%,100%{opacity:.7} 50%{opacity:1} }
+
+  #er-toast {
+    position:absolute; left:50%; top:24%; transform:translateX(-50%);
+    background:rgba(8,8,12,.85); border:1px solid var(--accent2); border-radius:8px;
+    padding:10px 18px; font-weight:800; letter-spacing:1px; font-size:15px;
+    color:var(--accent2); opacity:0; transition:opacity .3s; pointer-events:none;
+    text-shadow:0 1px 3px #000; text-align:center;
+  }
+
+  /* ---- Keypad ---- */
+  #er-keypad {
+    position:absolute; inset:0; display:none; align-items:center; justify-content:center;
+    background:rgba(0,0,0,.78); z-index:14;
+  }
+  #er-keypad.show { display:flex; }
+  .er-pad-box {
+    background:linear-gradient(180deg,#1b1d24,#0e0f14); border:2px solid #3a3f4d;
+    border-radius:14px; padding:18px; width:min(280px,80%); box-shadow:0 20px 50px rgba(0,0,0,.6);
+  }
+  .er-pad-title { text-align:center; font-size:12px; letter-spacing:3px; color:var(--accent); margin-bottom:8px; }
+  /* colour-order hint: which clue colour goes in each slot */
+  .er-pad-order { display:flex; gap:8px; justify-content:center; margin-bottom:6px; }
+  .er-pad-order .o { width:46px; display:flex; justify-content:center; }
+  .er-pad-order .o i { width:16px; height:16px; border-radius:50%; background:#555; }
+  .er-pad-disp {
+    display:flex; gap:8px; justify-content:center; margin-bottom:14px;
+  }
+  .er-pad-disp .d {
+    width:46px; height:56px; border:2px solid #3a3f4d; border-radius:8px; background:#06070a;
+    display:flex; align-items:center; justify-content:center; font-size:30px; font-weight:900; color:var(--accent2);
+  }
+  .er-pad-hint { text-align:center; font-size:10px; letter-spacing:.5px; color:#9aa0ad; margin:-6px 0 12px; line-height:1.4; }
+  #er-keypad.bad .er-pad-disp .d { border-color:var(--bad); animation:erShake .4s; }
+  @keyframes erShake { 0%,100%{transform:translateX(0)} 25%{transform:translateX(-6px)} 75%{transform:translateX(6px)} }
+  .er-pad-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+  .er-key {
+    pointer-events:auto; cursor:pointer; border:none; font-family:inherit; font-weight:900;
+    font-size:22px; padding:14px 0; border-radius:8px; color:#fff;
+    background:#2a2e38; box-shadow:0 3px 0 #14161c; transition:transform .06s, box-shadow .06s;
+  }
+  .er-key:active { transform:translateY(3px); box-shadow:0 0 0 #14161c; }
+  .er-key.act { background:#3a4150; }
+  .er-key.ok { background:linear-gradient(180deg,#39d36a,#1f9c46); box-shadow:0 3px 0 #0f5a27; }
+  .er-key.clr { background:#5a2f2f; box-shadow:0 3px 0 #341818; }
+
+  /* ---- Overlays ---- */
+  .er-overlay {
+    position:absolute; inset:0; display:flex; flex-direction:column; align-items:center;
+    justify-content:center; text-align:center; gap:14px; z-index:10;
+    padding:10px; overflow:auto;          /* scroll if a short container can't fit the menu */
+    background:
+      radial-gradient(120% 90% at 50% 20%, rgba(70,10,12,.55), rgba(4,4,8,.94) 70%),
+      repeating-linear-gradient(0deg, rgba(200,7,14,.045) 0 2px, transparent 2px 4px);
+  }
+  .er-overlay.hidden { display:none; }
+  .er-mlabel { margin-bottom:-6px; }      /* tuck the section label close to its row */
+  /* ---- Game-mode selector ---- */
+  .er-modes { display:flex; gap:8px; flex-wrap:wrap; justify-content:center; }
+  .er-mode {
+    pointer-events:auto; cursor:pointer; font-family:inherit; font-weight:800; letter-spacing:2px;
+    font-size:13px; padding:8px 16px; border-radius:999px; color:#fff;
+    background:rgba(255,255,255,.06); border:1.5px solid rgba(255,255,255,.22);
+    transition:transform .08s, border-color .1s, background .1s;
+  }
+  .er-mode:hover { transform:translateY(-1px); }
+  .er-mode.sel { background:rgba(200,7,14,.22); border-color:var(--brand-l); box-shadow:0 0 12px rgba(200,7,14,.5); color:#fff; }
+
+  /* ---- Options row (start screen) ---- */
+  .er-opts { display:flex; gap:14px; flex-wrap:wrap; align-items:center; justify-content:center; }
+  .er-opt { pointer-events:auto; cursor:pointer; font-family:inherit; font-weight:700; font-size:12px; letter-spacing:1px;
+    color:#cfd2da; background:rgba(255,255,255,.06); border:1.5px solid rgba(255,255,255,.2);
+    border-radius:999px; padding:7px 14px; }
+  .er-opt[aria-pressed="true"] { color:#fff; background:rgba(200,7,14,.22); border-color:var(--brand-l); }
+  .er-vol { display:flex; align-items:center; gap:6px; font-size:13px; color:#cfd2da; pointer-events:auto; }
+  .er-vol input[type=range] { width:96px; accent-color:var(--brand-l); cursor:pointer; }
+
+  /* ---- Pause button + overlay ---- */
+  #er-pause {
+    position:absolute; top:12px; left:54px; z-index:12; display:none;
+    width:34px; height:34px; padding:0; cursor:pointer; font-size:15px; line-height:32px;
+    border-radius:8px; color:#fff; background:rgba(8,9,13,.8); border:1px solid var(--brand-l);
+    box-shadow:0 4px 14px rgba(0,0,0,.5);
+  }
+  #er-pause.on { display:block; }
+  #er-pause:active { transform:scale(.92); }
+  #er-paused { z-index:25; }
+  .er-sub { font-size:13px; letter-spacing:4px; color:var(--accent); opacity:.9; }
+  .er-title {
+    font-size:clamp(34px,8vw,76px); font-weight:900; letter-spacing:5px; color:#fff;
+    text-shadow:0 0 20px rgba(200,7,14,.6), 0 6px 0 #4a0204, 0 8px 22px #000; line-height:.95;
+  }
+  .er-btn {
+    pointer-events:auto; cursor:pointer; border:none; outline:none; font-family:inherit;
+    font-weight:900; letter-spacing:3px; font-size:21px; padding:15px 44px; color:#fff;
+    background:linear-gradient(180deg,#e8434a,var(--brand)); border-radius:8px;
+    box-shadow:0 6px 0 var(--brand-d), 0 12px 26px rgba(200,7,14,.35);
+    transition:transform .08s, box-shadow .08s;
+  }
+  .er-btn:hover { transform:translateY(-2px); box-shadow:0 8px 0 var(--brand-d), 0 16px 30px rgba(200,7,14,.5); }
+  .er-btn:active { transform:translateY(4px); box-shadow:0 2px 0 var(--brand-d); }
+  /* primary call-to-action — brightest, with a glow pulse to draw the eye */
+  .er-btn.book { background:linear-gradient(180deg,#ff5a61,var(--brand)); color:#fff;
+    box-shadow:0 6px 0 var(--brand-d), 0 0 26px rgba(200,7,14,.65); animation:erCta 1.8s ease-in-out infinite; }
+  .er-btn.book:hover { box-shadow:0 8px 0 var(--brand-d), 0 0 34px rgba(255,59,66,.8); }
+  @keyframes erCta { 0%,100%{ box-shadow:0 6px 0 var(--brand-d), 0 0 18px rgba(200,7,14,.5); } 50%{ box-shadow:0 6px 0 var(--brand-d), 0 0 34px rgba(255,59,66,.85); } }
+  .er-btn.diff { font-size:18px; padding:13px 26px; }
+  .er-btn.diff { animation:none; }
+  .er-btn.diff[data-diff="easy"]   { background:linear-gradient(180deg,#9cff9c,#3fbf57); box-shadow:0 6px 0 #1f7a32; color:#062a10; }
+  .er-btn.diff[data-diff="normal"] { background:linear-gradient(180deg,#ffd66b,#f0a92a); box-shadow:0 6px 0 #9c6a0e; color:#2a1c00; }
+  .er-btn.diff[data-diff="hard"]   { background:linear-gradient(180deg,#e8434a,var(--brand)); box-shadow:0 6px 0 var(--brand-d); color:#fff; }
+  .er-help { font-size:12px; letter-spacing:1px; opacity:.75; max-width:82%; line-height:1.7; }
+  .er-help b { color:var(--accent); }
+  .er-final { font-size:18px; font-weight:800; }
+  .er-final span { color:var(--accent); }
+  .er-promo { font-size:13px; letter-spacing:1px; color:var(--good); opacity:.95; }
+  .er-best { font-size:14px; font-weight:800; letter-spacing:1px; color:var(--accent2); }
+  .er-best.record { color:var(--good); }
+  .er-btnrow { display:flex; gap:12px; flex-wrap:wrap; justify-content:center; }
+  #er-win-art { width:84px; height:84px; object-fit:contain; image-rendering:pixelated;
+    filter:drop-shadow(0 0 16px rgba(255,200,60,.6)); margin-bottom:-4px; }
+  #er-win-art.hidden { display:none; }
+
+  /* ---- Loading screen ---- */
+  #er-loading {
+    position:absolute; inset:0; z-index:30; display:flex; flex-direction:column;
+    align-items:center; justify-content:center; gap:16px; text-align:center;
+    background:radial-gradient(120% 90% at 50% 30%, rgba(70,10,12,.6), #05050a 75%);
+    transition:opacity .4s ease; border-radius:10px;
+  }
+  #er-loading.done { opacity:0; pointer-events:none; }
+  .er-load-bar { width:min(220px,60%); height:6px; border-radius:3px; background:rgba(255,255,255,.12); overflow:hidden; }
+  .er-load-fill { height:100%; width:0%; background:linear-gradient(90deg,var(--brand),var(--brand-l)); transition:width .25s ease; }
+
+  /* ---- Touch ---- */
+  #er-touch { position:absolute; inset:0; z-index:8; display:none; pointer-events:none; }
+  #er-touch.on { display:block; }
+  .er-pad-ctl {
+    position:absolute; bottom:22px; width:92px; height:92px; border-radius:50%;
+    background:rgba(255,255,255,.07); border:2px solid rgba(255,255,255,.18);
+    pointer-events:auto; touch-action:none;
+  }
+  #er-stick { left:18px; }
+  #er-stick .nub { position:absolute; left:50%; top:50%; width:40px; height:40px; margin:-20px;
+    border-radius:50%; background:rgba(255,255,255,.25); }
+  #er-use { right:18px; background:rgba(127,227,255,.2); border-color:var(--accent2); color:#fff;
+    font-weight:900; font-size:13px; letter-spacing:1px; display:flex; align-items:center; justify-content:center; }
+
+  /* ---- Phones: bigger touch targets, tighter HUD (kept last so it overrides base rules) ---- */
+  @media (max-width: 640px) {
+    .er-pad-ctl { width:106px; height:106px; bottom:18px; }
+    #er-stick .nub { width:46px; height:46px; margin:-23px; }
+    #er-use { font-size:15px; }
+    #er-hud { height:44px; padding:0 66px 0 10px; }
+    .er-stat .val { font-size:17px; }
+    .er-stat .lbl { font-size:9px; }
+    #er-code .slot { width:19px; height:25px; font-size:16px; }
+    #er-map { width:96px; height:96px; top:52px; right:8px; }
+    #er-quit { width:38px; height:38px; line-height:36px; font-size:19px; }
+  }
+
+  /* ---- Short containers (e.g. phone portrait at 16:10): compact the menu so it fits.
+         Toggled by JS via .short on #er-root (container height, not viewport). ---- */
+  #er-root.short .er-overlay { gap:6px; }
+  #er-root.short .er-title { font-size:clamp(20px,8vw,38px); letter-spacing:3px; }
+  #er-root.short .er-sub { font-size:10px; letter-spacing:2px; }
+  #er-root.short .er-help { display:none; }    /* secondary; hidden when there's no room */
+  #er-root.short .er-mode { padding:5px 12px; font-size:12px; }
+  #er-root.short .er-btn.diff { font-size:15px; padding:8px 16px; }
+  #er-root.short .er-mlabel { margin-bottom:-4px; }
+</style>
+<!-- CreateJS SoundJS — used for the background music track (CONFIG.music). Loads async; the
+     game falls back to its synthesized soundtrack if this CDN is unavailable. -->
+<script defer src="https://code.createjs.com/1.0.0/soundjs.min.js"></script>
+</head>
+<body>
+  <div id="er-root">
+    <canvas id="er-canvas"></canvas>
+
+    <!-- HUD -->
+    <div id="er-hud">
+      <div class="er-stat" id="er-time"><span class="lbl">TIME</span><span class="val">2:00</span></div>
+      <div class="er-stat" id="er-code">
+        <span class="lbl" style="margin-right:4px">CODE</span>
+        <span class="slot" data-i="0">_</span><span class="slot" data-i="1">_</span><span class="slot" data-i="2">_</span>
+      </div>
+      <div class="er-stat" id="er-clues"><span class="lbl">CLUES</span><span class="val">0/3</span></div>
+    </div>
+
+    <!-- Minimap (fog-of-war, reveals as you explore) -->
+    <canvas id="er-map" width="160" height="160"></canvas>
+
+    <!-- Mute toggle -->
+    <button id="er-mute" title="Mute / unmute sound">🔊</button>
+
+    <!-- Language toggle (shown on menus) -->
+    <button id="er-lang" title="Language / Idioma">English</button>
+
+    <!-- Exit to menu (shown during play) -->
+    <button id="er-quit" title="Salir / Exit" aria-label="Exit">✕</button>
+
+    <!-- Fullscreen toggle (always available) -->
+    <button id="er-full" title="Pantalla completa / Fullscreen" aria-label="Fullscreen">⛶</button>
+
+    <!-- Pause (during play) -->
+    <button id="er-pause" title="Pausa / Pause" aria-label="Pause">⏸</button>
+
+    <!-- Touch look/turn layer (mobile): drag to turn, tap to shoot -->
+    <div id="er-look"></div>
+
+    <!-- Portrait nudge (mobile) -->
+    <div id="er-rotate">↻ Gira el móvil o pulsa ⛶ pantalla completa</div>
+
+    <div id="er-prompt">▸ Press <b>E</b> to use the door</div>
+    <div id="er-toast"></div>
+
+    <!-- Keypad -->
+    <div id="er-keypad">
+      <div class="er-pad-box">
+        <div class="er-pad-title">▮ ENTER EXIT CODE ▮</div>
+        <div class="er-pad-order"><div class="o"><i></i></div><div class="o"><i></i></div><div class="o"><i></i></div></div>
+        <div class="er-pad-disp"><div class="d" data-d="0"></div><div class="d" data-d="1"></div><div class="d" data-d="2"></div></div>
+        <div class="er-pad-hint" id="er-pad-hint"></div>
+        <div class="er-pad-grid">
+          <button class="er-key">1</button><button class="er-key">2</button><button class="er-key">3</button>
+          <button class="er-key">4</button><button class="er-key">5</button><button class="er-key">6</button>
+          <button class="er-key">7</button><button class="er-key">8</button><button class="er-key">9</button>
+          <button class="er-key clr">✕</button><button class="er-key">0</button><button class="er-key ok">✔</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Touch -->
+    <div id="er-touch">
+      <div class="er-pad-ctl" id="er-stick"><div class="nub"></div></div>
+      <div class="er-pad-ctl" id="er-use">USE</div>
+    </div>
+
+    <!-- Start -->
+    <div class="er-overlay" id="er-start">
+      <div class="er-sub" id="er-tagline">ESCAPE ROOM</div>
+      <div class="er-title" id="er-brand">THE VAULT</div>
+      <div class="er-sub er-mlabel" id="er-mode-label" style="opacity:.7">MODO</div>
+      <div class="er-modes" id="er-modes">
+        <button class="er-mode" data-mode="puzzle">PUZLE</button>
+        <button class="er-mode" data-mode="action">ACCIÓN</button>
+        <button class="er-mode" data-mode="horror">TERROR</button>
+      </div>
+      <div class="er-sub er-mlabel" id="er-choose" style="opacity:.7">ELIGE DIFICULTAD</div>
+      <div class="er-btnrow" id="er-diff">
+        <button class="er-btn diff" data-diff="easy">FÁCIL</button>
+        <button class="er-btn diff" data-diff="normal">NORMAL</button>
+        <button class="er-btn diff" data-diff="hard">DIFÍCIL</button>
+      </div>
+      <div class="er-opts">
+        <button class="er-opt" id="er-flash-toggle" aria-pressed="false">⚡ <span id="er-flash-label">Reducir destellos</span></button>
+        <span class="er-vol" title="Volumen">🔊<input id="er-vol" type="range" min="0" max="100" value="80" aria-label="Volume"></span>
+      </div>
+      <div class="er-help" id="er-help">
+        <b>WASD / Arrows</b> move &nbsp;·&nbsp; <b>Mouse</b> / <b>← →</b> turn &nbsp;·&nbsp; <b>Click / Space</b> shoot &nbsp;·&nbsp; <b>E</b> use door<br>
+        Find the <b>3 hidden clues</b> for the exit code, unlock the door before time runs out —
+        and <b>shoot the creatures</b> that hunt you in the dark.<br>
+        Your <b>map</b> (top-right) fills in as you explore.
+      </div>
+    </div>
+
+    <!-- Escaped (win) -->
+    <div class="er-overlay hidden" id="er-win">
+      <img id="er-win-art" src="assets/chest.png" alt="" />
+      <div class="er-title" id="er-win-h" style="color:var(--good)">¡ESCAPASTE!</div>
+      <div class="er-final"><span id="er-win-label">Tiempo</span> <span id="er-win-time">0:00</span></div>
+      <div class="er-best" id="er-win-best"></div>
+      <div class="er-promo" id="er-win-hook"></div>
+      <div class="er-btnrow">
+        <a class="er-btn book" id="er-book" href="#" target="_blank" rel="noopener">RESERVA UNA PARTIDA</a>
+        <button class="er-btn" id="er-share">COMPARTIR</button>
+        <button class="er-btn" id="er-again">JUGAR DE NUEVO</button>
+      </div>
+    </div>
+
+    <!-- Locked in (lose) -->
+    <div class="er-overlay hidden" id="er-lose">
+      <div class="er-title" style="color:var(--bad)" id="er-lose-title">¡SE ACABÓ EL TIEMPO!</div>
+      <div class="er-final" id="er-lose-sub">Estás atrapado...</div>
+      <div class="er-btnrow">
+        <button class="er-btn" id="er-retry">REINTENTAR</button>
+        <a class="er-btn book" id="er-book2" href="#" target="_blank" rel="noopener">RESERVA UNA PARTIDA</a>
+      </div>
+    </div>
+
+    <!-- Pause overlay -->
+    <div class="er-overlay hidden" id="er-paused">
+      <div class="er-title" id="er-paused-h" style="font-size:clamp(28px,7vw,56px)">PAUSA</div>
+      <div class="er-btnrow">
+        <button class="er-btn" id="er-resume">REANUDAR</button>
+        <button class="er-btn" id="er-pause-menu">MENÚ</button>
+      </div>
+    </div>
+
+    <!-- Loading screen (hides once art assets are ready) -->
+    <div id="er-loading">
+      <div class="er-title" id="er-load-brand">THE VAULT</div>
+      <div class="er-load-bar"><div class="er-load-fill" id="er-load-fill"></div></div>
+      <div class="er-sub" id="er-load-text">CARGANDO…</div>
+    </div>
+  </div>
+
+<script>
+(function () {
+  "use strict";
+
+  /* ============================================================
+     CONFIG — edit these for your escape-room brand.
+     ============================================================ */
+  const CONFIG = {
+    brand:      "THE VAULT",                 // big title (not translated)
+    timeLimit:  120,                          // fallback time (per-difficulty below)
+    bookingUrl: "#",                          // your booking page URL — wire this up!
+    shareUrl:   "",                           // link shared with "beat my time" (default: this page)
+    music:      "",                           // URL of a looping music track (mp3/ogg) — played via CreateJS SoundJS
+    defaultLang:"es",                         // "es" or "en"
+    reduceFlashes: false,                     // default for the photosensitive-safe toggle
+    volume:     0.8,                          // 0..1 master volume default
+    onEvent:    null,                         // optional analytics callback: (name, data) => {}
+    // ---- Game modes (shown on the start screen) ----
+    showModes:   true,                        // false = hide the mode picker and lock the flags below
+    defaultMode: "horror",                    // "puzzle" | "action" | "horror"
+    // The flags below are the LIVE values; the selected mode sets them. Used directly if showModes:false.
+    combat:     true,                         // enemies + gun (false = pure escape-puzzle)
+    scares:     true,                         // lurking phantom + jumpscare
+    mood:       "dark",                       // "dark" = horror atmosphere · "calm" = lighter/puzzle
+  };
+
+  /* Game modes → the combat/scares/mood flags they set. */
+  const MODES = {
+    puzzle: { combat:false, scares:false, mood:"calm" },   // pure escape-room puzzle
+    action: { combat:true,  scares:false, mood:"dark" },   // monsters + gun, no jumpscare
+    horror: { combat:true,  scares:true,  mood:"dark" },   // full horror experience
+  };
+  let mode = MODES[CONFIG.defaultMode] ? CONFIG.defaultMode : "horror";
+
+  // Analytics: fires a CustomEvent, pushes to dataLayer (GTM/GA4), and calls CONFIG.onEvent.
+  function track(name, data){
+    try {
+      const detail = Object.assign({ game:"escape-maze", lang, difficulty, mode }, data || {});
+      window.dispatchEvent(new CustomEvent("escapegame:"+name, { detail }));   // namespaced (avoids the 'escape:start' launch hook)
+      if (window.dataLayer && window.dataLayer.push) window.dataLayer.push(Object.assign({ event:"escape_"+name }, detail));
+      if (typeof CONFIG.onEvent === "function") CONFIG.onEvent(name, detail);
+    } catch(e){}
+  }
+
+  /* ============================================================
+     i18n — UI strings in Spanish (default) and English.
+     ============================================================ */
+  const STR = {
+    es: {
+      tagline:"SALA DE ESCAPE", choose:"ELIGE DIFICULTAD", easy:"FÁCIL", normal:"NORMAL", hard:"DIFÍCIL",
+      help1:"<b>WASD / Flechas</b> mover · <b>Ratón</b> / <b>← →</b> girar · <b>Clic / Espacio</b> disparar · <b>E</b> usar puerta · <b>Esc</b> salir",
+      helpTouch:"<b>Joystick</b> (izq.) moverse · <b>arrastra</b> para girar · <b>toca</b> o <b>FUEGO</b> para disparar · <b>✕</b> (arriba) para salir",
+      help1Calm:"<b>WASD / Flechas</b> mover · <b>Ratón</b> / <b>← →</b> girar · <b>E</b> usar puerta · <b>Esc</b> salir",
+      helpTouchCalm:"<b>Joystick</b> (izq.) moverse · <b>arrastra</b> para girar · <b>USAR</b> en la puerta · <b>✕</b> (arriba) para salir",
+      help2Calm:"Encuentra las <b>3 pistas ocultas</b> para el código de salida y abre la puerta antes de que se acabe el tiempo.",
+      help2:"Encuentra las <b>3 pistas ocultas</b> para el código de salida y abre la puerta antes de que se acabe el tiempo — y <b>dispara a las criaturas</b> que te acechan en la oscuridad.",
+      help3:"Tu <b>mapa</b> (arriba a la derecha) se revela mientras exploras.",
+      promptDoor:"▸ Pulsa <b>E</b> para usar la puerta", keypad:"▮ INTRODUCE EL CÓDIGO ▮",
+      escaped:"¡ESCAPASTE!", timeLeft:"Tiempo restante", playAgain:"JUGAR DE NUEVO", cta:"RESERVA UNA PARTIDA",
+      timesUp:"¡SE ACABÓ EL TIEMPO!", lockedIn:"Estás atrapado...", died:"HAS MUERTO", gotYou:"Las criaturas te atraparon...", tryAgain:"REINTENTAR",
+      time:"TIEMPO", code:"CÓDIGO", clues:"PISTAS", hp:"VIDA", ammo:"MUNICIÓN", exit:"SALIDA", use:"USAR", fire:"FUEGO",
+      clue:(d)=>`¡Pista encontrada!  ●  = ${d}`, itFound:"¡TE ENCONTRÓ!  −5s", langBtn:"English",
+      orderHint:"Introduce los dígitos en el orden de color de arriba", winHook:"¿Crees que puedes hacerlo en persona?",
+      modeLabel:"MODO", modePuzzle:"PUZLE", modeAction:"ACCIÓN", modeHorror:"TERROR",
+      objFindClues:"Objetivo: encuentra las 3 pistas de colores", objGoDoor:"¡Ya tienes el código! Ve a la puerta (E)",
+      timeLbl:"Tiempo", best:(t)=>`Mejor: ${t}`, record:"🏆 ¡Nuevo récord!", share:"COMPARTIR", loading:"CARGANDO…",
+      shareText:(t)=>`¡Escapé de ${CONFIG.brand} en ${t}! ¿Puedes superarlo?`, shareCopied:"¡Enlace copiado!",
+      reduceFx:"Reducir destellos", paused:"PAUSA", resume:"REANUDAR", exitMenu:"MENÚ", volLabel:"Volumen",
+    },
+    en: {
+      tagline:"ESCAPE ROOM", choose:"CHOOSE DIFFICULTY", easy:"EASY", normal:"NORMAL", hard:"HARD",
+      help1:"<b>WASD / Arrows</b> move · <b>Mouse</b> / <b>← →</b> turn · <b>Click / Space</b> shoot · <b>E</b> use door · <b>Esc</b> exit",
+      helpTouch:"<b>Joystick</b> (left) move · <b>drag</b> to turn · <b>tap</b> or <b>FIRE</b> to shoot · <b>✕</b> (top) to exit",
+      help1Calm:"<b>WASD / Arrows</b> move · <b>Mouse</b> / <b>← →</b> turn · <b>E</b> use door · <b>Esc</b> exit",
+      helpTouchCalm:"<b>Joystick</b> (left) move · <b>drag</b> to turn · <b>USE</b> at the door · <b>✕</b> (top) to exit",
+      help2Calm:"Find the <b>3 hidden clues</b> for the exit code and open the door before time runs out.",
+      help2:"Find the <b>3 hidden clues</b> for the exit code, unlock the door before time runs out — and <b>shoot the creatures</b> that hunt you in the dark.",
+      help3:"Your <b>map</b> (top-right) fills in as you explore.",
+      promptDoor:"▸ Press <b>E</b> to use the door", keypad:"▮ ENTER EXIT CODE ▮",
+      escaped:"YOU ESCAPED!", timeLeft:"Time remaining", playAgain:"PLAY AGAIN", cta:"BOOK A GAME",
+      timesUp:"TIME'S UP", lockedIn:"You're locked in...", died:"YOU DIED", gotYou:"The creatures got you...", tryAgain:"TRY AGAIN",
+      time:"TIME", code:"CODE", clues:"CLUES", hp:"HP", ammo:"AMMO", exit:"EXIT", use:"USE", fire:"FIRE",
+      clue:(d)=>`Clue found!  ●  = ${d}`, itFound:"IT FOUND YOU!  −5s", langBtn:"Español",
+      orderHint:"Enter the digits in the colour order shown above", winHook:"Think you can do it in person?",
+      modeLabel:"MODE", modePuzzle:"PUZZLE", modeAction:"ACTION", modeHorror:"HORROR",
+      objFindClues:"Objective: find the 3 coloured clues", objGoDoor:"You have the code! Head to the door (E)",
+      timeLbl:"Time", best:(t)=>`Best: ${t}`, record:"🏆 New record!", share:"SHARE", loading:"LOADING…",
+      shareText:(t)=>`I escaped ${CONFIG.brand} in ${t}! Can you beat it?`, shareCopied:"Link copied!",
+      reduceFx:"Reduce flashes", paused:"PAUSED", resume:"RESUME", exitMenu:"MENU", volLabel:"Volume",
+    },
+  };
+  let lang = CONFIG.defaultLang;
+  try { const saved = localStorage.getItem("er-lang"); if (saved && STR[saved]) lang = saved; } catch(e){}
+  const t = (k) => STR[lang][k];
+
+  // best escape times (per difficulty+mode), persisted
+  let bestTimes = {}, lastShareTime = "";
+  function loadBest(){ try { const j = localStorage.getItem("er-best"); if (j) bestTimes = JSON.parse(j) || {}; } catch(e){} }
+  function saveBest(){ try { localStorage.setItem("er-best", JSON.stringify(bestTimes)); } catch(e){} }
+
+  /* Difficulty presets — tweak freely. */
+  const DIFF = {
+    easy:   { label:"EASY",   time:160, enemies:2, espeed:0.9,  edmg:13, ehp:2, ammo:40, scareMin:26, scareVar:18 },
+    normal: { label:"NORMAL", time:120, enemies:4, espeed:1.15, edmg:19, ehp:2, ammo:30, scareMin:18, scareVar:14 },
+    hard:   { label:"HARD",   time:95,  enemies:6, espeed:1.45, edmg:25, ehp:3, ammo:24, scareMin:12, scareVar:10 },
+  };
+
+  // ---------- DOM ----------
+  const $ = (id) => document.getElementById(id);
+  const root = $("er-root"), canvas = $("er-canvas"), ctx = canvas.getContext("2d");
+  const elTime = document.querySelector("#er-time .val"), timeBox = $("er-time");
+  const elClues = document.querySelector("#er-clues .val");
+  const codeSlots = [...document.querySelectorAll("#er-code .slot")];
+  const prompt = $("er-prompt"), toast = $("er-toast");
+  const keypad = $("er-keypad"), padDisp = [...document.querySelectorAll(".er-pad-disp .d")];
+  const padOrder = [...document.querySelectorAll(".er-pad-order .o i")];
+  const startScreen = $("er-start"), winScreen = $("er-win"), loseScreen = $("er-lose");
+  const touchUI = $("er-touch");
+  const mapCanvas = $("er-map"), mapCtx = mapCanvas.getContext("2d");
+  const muteBtn = $("er-mute"), langBtn = $("er-lang"), quitBtn = $("er-quit"), lookLayer = $("er-look");
+  const fullBtn = $("er-full"), rotateHint = $("er-rotate");
+  const pauseBtn = $("er-pause"), pausedScreen = $("er-paused"), flashToggle = $("er-flash-toggle"), volInput = $("er-vol");
+
+  // static config
+  $("er-brand").textContent = CONFIG.brand;
+  $("er-load-brand").textContent = CONFIG.brand;
+  document.title = CONFIG.brand + " — Escape Maze";
+  $("er-book").href = CONFIG.bookingUrl; $("er-book2").href = CONFIG.bookingUrl;
+
+  // apply the current language to all static UI text
+  function applyLang(){
+    const s = STR[lang];
+    $("er-tagline").textContent = s.tagline;
+    $("er-choose").textContent = s.choose;
+    $("er-mode-label").textContent = s.modeLabel;
+    document.querySelector('.er-mode[data-mode="puzzle"]').textContent = s.modePuzzle;
+    document.querySelector('.er-mode[data-mode="action"]').textContent = s.modeAction;
+    document.querySelector('.er-mode[data-mode="horror"]').textContent = s.modeHorror;
+    document.querySelector('.diff[data-diff="easy"]').textContent = s.easy;
+    document.querySelector('.diff[data-diff="normal"]').textContent = s.normal;
+    document.querySelector('.diff[data-diff="hard"]').textContent = s.hard;
+    const line1 = isTouch ? (CONFIG.combat ? s.helpTouch : s.helpTouchCalm) : (CONFIG.combat ? s.help1 : s.help1Calm);
+    const line2 = CONFIG.combat ? s.help2 : s.help2Calm;
+    $("er-help").innerHTML = line1 + "<br>" + line2 + "<br>" + s.help3;
+    $("er-prompt").innerHTML = s.promptDoor;
+    document.querySelector(".er-pad-title").textContent = s.keypad;
+    $("er-pad-hint").textContent = s.orderHint;
+    $("er-win-hook").textContent = s.winHook;
+    document.querySelector("#er-time .lbl").textContent = s.time;
+    document.querySelector("#er-clues .lbl").textContent = s.clues;
+    document.querySelector("#er-code .lbl").textContent = s.code;
+    $("er-win-h").textContent = s.escaped;
+    $("er-win-label").textContent = s.timeLbl;
+    $("er-again").textContent = s.playAgain;
+    $("er-retry").textContent = s.tryAgain;
+    $("er-share").textContent = s.share;
+    $("er-load-text").textContent = s.loading;
+    $("er-flash-label").textContent = s.reduceFx;
+    $("er-paused-h").textContent = s.paused;
+    $("er-resume").textContent = s.resume;
+    $("er-pause-menu").textContent = s.exitMenu;
+    $("er-book").textContent = s.cta; $("er-book2").textContent = s.cta;
+    if (!running){ $("er-lose-title").textContent = s.timesUp; $("er-lose-sub").textContent = s.lockedIn; }
+    langBtn.textContent = s.langBtn;
+    document.documentElement.lang = lang;
+  }
+
+  // Game-mode selection: sets the live combat/scares/mood flags + highlights the chip.
+  function selectMode(key){
+    if (!MODES[key]) return;
+    mode = key;
+    const m = MODES[mode];
+    CONFIG.combat = m.combat; CONFIG.scares = m.scares; CONFIG.mood = m.mood;
+    try { localStorage.setItem("er-mode", mode); } catch(e){}
+    document.querySelectorAll(".er-mode").forEach(b => b.classList.toggle("sel", b.dataset.mode === mode));
+    applyLang();   // help text depends on whether combat is on
+  }
+
+  // ---------- Map (1 = wall, 0 = open) ----------
+  // Several hand-made 16×16 layouts; one is chosen at random each session.
+  const MAPS = [
+    [ "1111111111111111","1000000010000001","1011110010111101","1010000000000101",
+      "1010111111110101","1000100000010001","1110100111010111","1000000100000001",
+      "1011111010111101","1000001010000001","1010101010101011","1010001000100001",
+      "1011101110111101","1000100000100001","1010101110101011","1111111111111111" ],
+    [ "1111111111111111","1000000000000001","1011111011111101","1010000010000101",
+      "1010110010110101","1000110000010001","1110010111010111","1000010000010001",
+      "1011110111110101","1010000100000101","1010111100111101","1010000000100001",
+      "1011101111101101","1000101000001001","1110101011110101","1111111111111111" ],
+    [ "1111111111111111","1000000100000001","1110110101111101","1000010000000101",
+      "1011010111110101","1010000100010001","1010111101011111","1000100001000001",
+      "1111101110110101","1000001000010101","1011011011010101","1010010000010001",
+      "1010110111111101","1010000100000001","1011110101110101","1111111111111111" ],
+  ].map(m => m.map(r => r.split("").map(Number)));
+  let MAP = MAPS[0];
+  const MAP_H = MAPS[0].length, MAP_W = MAPS[0][0].length;
+  const isWall = (x, y) => x<0||y<0||x>=MAP_W||y>=MAP_H ? true : MAP[y|0][x|0] === 1;
+
+  // ---------- Procedural stone-brick wall textures ----------
+  const TEX = 64;            // texture resolution (square)
+  let wallTex = [];          // pre-rendered variant canvases
+  function makeWallTex(variant) {
+    const c = document.createElement("canvas"); c.width = TEX; c.height = TEX;
+    const g = c.getContext("2d");
+    const base = variant===2 ? [62,66,78] : variant===1 ? [84,70,52] : [98,92,82]; // grey / warm / mossy
+    g.fillStyle = `rgb(${base[0]},${base[1]},${base[2]})`; g.fillRect(0,0,TEX,TEX);
+    // stone grain
+    const img = g.getImageData(0,0,TEX,TEX), d = img.data;
+    for (let i=0;i<d.length;i+=4){ const n=(Math.random()*46-23)|0; d[i]+=n; d[i+1]+=n; d[i+2]+=n; }
+    g.putImageData(img,0,0);
+    // brick courses (mortar grid, offset every other row)
+    const bh=16, bw=22;
+    g.lineWidth=2; g.strokeStyle="rgba(0,0,0,0.55)";
+    for (let row=0; row*bh<=TEX; row++){
+      const y=row*bh;
+      g.beginPath(); g.moveTo(0,y); g.lineTo(TEX,y); g.stroke();              // horizontal mortar
+      const off=(row%2)?bw/2:0;
+      for (let x=off; x<=TEX; x+=bw){ g.beginPath(); g.moveTo(x,y); g.lineTo(x,y+bh); g.stroke(); }
+    }
+    // subtle top highlight on each course
+    g.lineWidth=1; g.strokeStyle="rgba(255,255,255,0.07)";
+    for (let row=0; row*bh<=TEX; row++){ const y=row*bh+1.5; g.beginPath(); g.moveTo(0,y); g.lineTo(TEX,y); g.stroke(); }
+    // cracks / damage on the worn variant
+    if (variant===2){
+      g.lineWidth=1; g.strokeStyle="rgba(0,0,0,0.5)";
+      for (let k=0;k<3;k++){ let x=Math.random()*TEX, y=Math.random()*TEX;
+        g.beginPath(); g.moveTo(x,y);
+        for (let s=0;s<6;s++){ x+=Math.random()*12-6; y+=Math.random()*12-6; g.lineTo(x,y); } g.stroke(); }
+    }
+    return c;
+  }
+  function initTextures(){ if (!wallTex.length) wallTex = [makeWallTex(0), makeWallTex(1), makeWallTex(2)]; }
+
+  // ---------- Image assets (graceful fallback to procedural art if missing/slow) ----------
+  const ASSET_DIR = "assets/";
+  const loadImg = (f) => { const im = new Image(); im.src = ASSET_DIR + f; return im; };
+  const IMG = {
+    wall:loadImg("wall.png"), door:loadImg("door.png"),
+    ghost:loadImg("ghost.png"), phantom:loadImg("phantom.png"),
+    gun:loadImg("gun.png"), gunFire:loadImg("gun_fire.png"), chest:loadImg("chest.png"),
+    fire:[loadImg("fire1.png"), loadImg("fire2.png"), loadImg("fire3.png")],
+  };
+  const imgOK = (im) => !!(im && im.complete && im.naturalWidth > 0);
+
+  // ---------- Cinematic atmosphere: glow sprites, dust motes, particle bursts, film grain ----------
+  const glowCache={};
+  function glow(r,g,b){ const k=r+"_"+g+"_"+b; if(glowCache[k]) return glowCache[k];
+    const s=32,c=document.createElement("canvas");c.width=s;c.height=s;const gg=c.getContext("2d");
+    const grd=gg.createRadialGradient(s/2,s/2,0,s/2,s/2,s/2);
+    grd.addColorStop(0,`rgba(${r},${g},${b},1)`); grd.addColorStop(0.4,`rgba(${r},${g},${b},0.45)`); grd.addColorStop(1,`rgba(${r},${g},${b},0)`);
+    gg.fillStyle=grd; gg.fillRect(0,0,s,s); glowCache[k]=c; return c; }
+
+  let noiseTex=null;
+  function makeNoise(){ const s=128,c=document.createElement("canvas");c.width=s;c.height=s;const gg=c.getContext("2d");
+    const im=gg.createImageData(s,s),d=im.data;
+    for(let i=0;i<d.length;i+=4){ const v=(Math.random()*255)|0; d[i]=d[i+1]=d[i+2]=v; d[i+3]=255; }
+    gg.putImageData(im,0,0); return c; }
+  function drawGrain(){ if(!noiseTex)noiseTex=makeNoise();
+    ctx.globalAlpha = reduceFx ? 0.018 : (CONFIG.mood==="calm" ? 0.022 : 0.05); ctx.globalCompositeOperation="overlay";
+    ctx.drawImage(noiseTex, -((Math.random()*64)|0), -((Math.random()*64)|0), W+128, H+128);
+    ctx.globalCompositeOperation="source-over"; ctx.globalAlpha=1; }
+
+  const NMOTES = matchMedia("(pointer:coarse)").matches ? 40 : 70;   // fewer particles on mobile
+  function newMote(){ const a=Math.random()*6.283, rad=0.5+Math.random()*6.3;
+    return { x:player.x+Math.cos(a)*rad, y:player.y+Math.sin(a)*rad, z:Math.random(),
+      vx:(Math.random()-0.5)*0.13, vy:(Math.random()-0.5)*0.13, vz:0.02+Math.random()*0.05,
+      ph:Math.random()*6.283, sz:0.6+Math.random()*1.7 }; }
+  function initMotes(){ motes.length=0; for(let i=0;i<NMOTES;i++) motes.push(newMote()); }
+  function updateMotes(dt){ for(let i=0;i<motes.length;i++){ const m=motes[i];
+    m.ph+=dt; m.x+=m.vx*dt; m.y+=m.vy*dt; m.z+=m.vz*dt; if(m.z>1)m.z-=1;
+    if(((m.x-player.x)**2+(m.y-player.y)**2)>49) motes[i]=newMote(); } }
+
+  function burst(x,y,rgb,n,opt){ opt=opt||{};
+    for(let i=0;i<n;i++){ const a=Math.random()*6.283, sp=(opt.spd||1.3)*(0.25+Math.random());
+      parts.push({ x,y, z:opt.z!=null?opt.z:0.5, vx:Math.cos(a)*sp, vy:Math.sin(a)*sp,
+        vz:(opt.up||0.7)*Math.random(), life:opt.life||0.9, max:opt.life||0.9, rgb,
+        sz:(opt.sz||1.5)*(0.5+Math.random()), g:opt.g!=null?opt.g:1.2 }); } }
+  function updateParts(dt){ for(let i=parts.length-1;i>=0;i--){ const p=parts[i];
+    p.x+=p.vx*dt; p.y+=p.vy*dt; p.z+=p.vz*dt; p.vz-=p.g*dt; p.vx*=0.95; p.vy*=0.95;
+    p.life-=dt; if(p.life<=0) parts.splice(i,1); } }
+
+  // ---- wall-mounted torches: flickering flame, local light glow, rising embers ----
+  function placeTorches(){ torches=[]; const cand=[];
+    for(let y=1;y<MAP_H-1;y++) for(let x=1;x<MAP_W-1;x++){
+      if(MAP[y][x]!==0) continue;
+      for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
+        if(MAP[y+dy][x+dx]===1){ cand.push({x:x+0.5+dx*0.46, y:y+0.5+dy*0.46, wx:dx, wy:dy}); break; } // flush to wall, store normal
+      }
+    }
+    for(const c of cand){ if(torches.length>=11) break;
+      if(torches.every(t=>(t.x-c.x)**2+(t.y-c.y)**2>6))
+        torches.push({x:c.x, y:c.y, wx:c.wx, wy:c.wy, z:0.62, ph:Math.random()*6.283, et:Math.random()*0.2});
+    }
+  }
+  // ---- the phantom: a lurking scare that stalks the player ----
+  function spawnPhantom(){
+    const cands=[];
+    for(let y=1;y<MAP_H-1;y++) for(let x=1;x<MAP_W-1;x++){
+      if(MAP[y][x]!==0) continue;
+      const d=(x+0.5-player.x)**2+(y+0.5-player.y)**2;
+      if(d>=16 && d<=49) cands.push([x+0.5,y+0.5]);   // 4–7 tiles away
+    }
+    if(!cands.length) return;
+    const c=cands[(Math.random()*cands.length)|0];
+    phantom={ x:c[0], y:c[1], t:0, maxt:6+Math.random()*3.5, eye:Math.random()*6.28 };
+    sWhisper();
+  }
+  function updatePhantom(dt){
+    if(!CONFIG.scares){ phantom=null; return; }   // scares disabled for this embed
+    if(!phantom){ phantomTimer-=dt; if(phantomTimer<=0) spawnPhantom(); return; }
+    phantom.t+=dt; phantom.eye+=dt;
+    const dx=player.x-phantom.x, dy=player.y-phantom.y, dist=Math.hypot(dx,dy);
+    const sp=0.6*dt;                                   // slow, ominous drift toward player
+    if(dist>0.1){ const nx=phantom.x+dx/dist*sp, ny=phantom.y+dy/dist*sp;
+      if(!isWall(nx,phantom.y)) phantom.x=nx; if(!isWall(phantom.x,ny)) phantom.y=ny; }
+    if(dist<1.25){ triggerScare(); return; }
+    if(phantom.t>phantom.maxt){ phantom=null; phantomTimer=20+Math.random()*16; }  // faded away
+  }
+  function triggerScare(){
+    if (reduceFx) { shake(3,0.25); }                   // photosensitive-safe: no face/stinger/strobe
+    else { scareT=SCARE_DUR; sStinger(); shake(11,0.55); }
+    timeLeft=Math.max(2, timeLeft-5);                  // it still costs you precious seconds
+    showToast(t("itFound"));
+    phantom=null; phantomTimer=22+Math.random()*16;
+  }
+
+  // ---- minimap (fog-of-war) ----
+  function revealAround(){ const r=2.0, px=player.x, py=player.y;
+    for(let y=Math.floor(py-r);y<=py+r;y++) for(let x=Math.floor(px-r);x<=px+r;x++){
+      if(x<0||y<0||x>=MAP_W||y>=MAP_H) continue;
+      if((x+0.5-px)**2+(y+0.5-py)**2 <= r*r) discovered[y][x]=true;
+    } }
+  function drawMinimap(){
+    const c=mapCtx, S=mapCanvas.width, cs=S/MAP_W;
+    c.clearRect(0,0,S,S);
+    if(scareT>0) return;   // black out during a jumpscare
+    for(let y=0;y<MAP_H;y++) for(let x=0;x<MAP_W;x++){
+      if(!discovered[y][x]) continue;
+      c.fillStyle = MAP[y][x]===1 ? "rgba(64,60,54,0.96)" : "rgba(150,140,120,0.42)";
+      c.fillRect(x*cs, y*cs, cs+0.6, cs+0.6);
+    }
+    // clue markers (only on discovered cells)
+    for(const cl of clues){ const cx=cl.x|0, cy=cl.y|0; if(!discovered[cy]||!discovered[cy][cx]) continue;
+      c.fillStyle = cl.taken ? "rgba(120,120,128,0.7)" : cl.col.hex;
+      c.beginPath(); c.arc(cl.x*cs, cl.y*cs, cs*0.34, 0, 6.283); c.fill();
+    }
+    // exit door
+    const dx=door.x|0, dy=door.y|0;
+    if(discovered[dy] && discovered[dy][dx]){
+      c.fillStyle = door.open ? "#5dff7a" : "#ffc24b";
+      c.fillRect((door.x-0.36)*cs, (door.y-0.36)*cs, cs*0.72, cs*0.72);
+    }
+    // player arrow
+    const pxs=player.x*cs, pys=player.y*cs, a=player.dir;
+    c.fillStyle="#ffffff";
+    c.beginPath();
+    c.moveTo(pxs+Math.cos(a)*cs*0.55, pys+Math.sin(a)*cs*0.55);
+    c.lineTo(pxs+Math.cos(a+2.6)*cs*0.42, pys+Math.sin(a+2.6)*cs*0.42);
+    c.lineTo(pxs+Math.cos(a-2.6)*cs*0.42, pys+Math.sin(a-2.6)*cs*0.42);
+    c.closePath(); c.fill();
+  }
+
+  function updateTorches(dt){ for(const t of torches){ t.ph+=dt; t.et-=dt;
+    if(t.et<=0){ t.et=0.10+Math.random()*0.12; const life=1.0+Math.random()*0.7;
+      parts.push({ x:t.x+(Math.random()-0.5)*0.06, y:t.y+(Math.random()-0.5)*0.06, z:t.z+0.04,
+        vx:(Math.random()-0.5)*0.1, vy:(Math.random()-0.5)*0.1, vz:0.25+Math.random()*0.3,
+        life, max:life, rgb:[255,170,60], sz:0.45+Math.random()*0.5, g:0.12 }); }
+  } }
+
+  // project a world point (x,y,height z 0..1) and draw an additive glow with wall occlusion
+  function drawWorldGlow(px,py,z,sizeWorld,rgb,alpha,occlude,fadeD){
+    const dx=px-player.x, dy=py-player.y;
+    let ang=Math.atan2(dy,dx)-player.dir;
+    while(ang>Math.PI)ang-=6.283; while(ang<-Math.PI)ang+=6.283;
+    if(Math.abs(ang)>FOV/2+0.3) return;
+    const dist=Math.hypot(dx,dy); if(dist<0.05) return;
+    const sx=(0.5+Math.tan(ang)/(2*Math.tan(FOV/2)))*W, col=sx|0;
+    if(occlude && col>=0 && col<W && zbuf[col]<dist-0.05) return;
+    const scale=H/dist, sy=horizonG+(0.5-z)*scale, s=Math.max(2,sizeWorld*scale);
+    const a=alpha*Math.max(0,1-dist/(fadeD||9)); if(a<=0.01) return;
+    ctx.globalAlpha=a; ctx.drawImage(glow(rgb[0],rgb[1],rgb[2]), sx-s/2, sy-s/2, s, s); }
+
+  // ---------- State ----------
+  let W=480, H=300, FOV = Math.PI/3;   // FOV adapts to aspect (set in resize) so wide screens don't zoom
+  let player, clues, door, code, found, keys, running=false, paused=false, discovered;
+  let key=null, hasKey=false;   // a key gates the exit keypad
+  let lastT=0, timeLeft=0, yawVel=0, torchT=0, nearDoor=false;
+  let entry = "";   // keypad entry buffer
+  // cinematic FX state
+  let motes=[], parts=[], fadeAlpha=0, flashAlpha=0, flashCol="255,255,255", horizonG=0, winning=false;
+  let torches=[], hbTimer=0, shakeT=0, shakeMag=0, shakeDur=0.5;
+  let phantom=null, phantomTimer=0, scareT=0;
+  let enemies=[], difficulty="normal", diff=null, muzzle=0, shootCool=0, hurtT=0, reachableCells=[], stepTimer=0, codeOrder=[0,1,2];
+  let reduceFx=false, volume=0.8, gamePaused=false;   // accessibility / options
+  const DUST=[255,205,150], SCARE_DUR=0.65;
+
+  function reset() {
+    diff = DIFF[difficulty] || DIFF.normal;
+    MAP = MAPS[(Math.random()*MAPS.length)|0];          // random layout each session
+    player = { x:1.5, y:1.5, dir:0, bob:0, health:100, ammo:diff.ammo };
+    keys = {}; found = 0; entry = ""; paused = false; winning = false; hasKey = false;
+    timeLeft = diff.time;
+    placeObjectives();
+    spawnEnemies();
+    parts.length = 0; initMotes(); placeTorches();
+    hbTimer = 0; shakeT = 0; scareT = 0; muzzle = 0; shootCool = 0; hurtT = 0; growlTimer = 1.5; stepTimer = 0;
+    phantom = null; phantomTimer = diff.scareMin + Math.random()*diff.scareVar;  // first scare
+    discovered = Array.from({length:MAP_H}, () => new Array(MAP_W).fill(false));
+    syncCodeHUD(); updateHUD(); hideKeypad();
+  }
+
+  // BFS over open cells from spawn → place clues + door on reachable cells
+  function placeObjectives() {
+    const start = [1,1];
+    const dist = Array.from({length:MAP_H}, () => new Array(MAP_W).fill(-1));
+    dist[1][1] = 0;
+    const q = [start]; let qi = 0;
+    while (qi < q.length) {
+      const [cx,cy] = q[qi++];
+      for (const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+        const nx=cx+dx, ny=cy+dy;
+        if (nx<0||ny<0||nx>=MAP_W||ny>=MAP_H) continue;
+        if (MAP[ny][nx]===1 || dist[ny][nx]!==-1) continue;
+        dist[ny][nx] = dist[cy][cx]+1; q.push([nx,ny]);
+      }
+    }
+    // reachable cells (skip the immediate spawn area)
+    const cells = [];
+    for (let y=0;y<MAP_H;y++) for (let x=0;x<MAP_W;x++)
+      if (dist[y][x] >= 4) cells.push({x, y, d:dist[y][x]});
+    cells.sort((a,b)=>a.d-b.d);
+    reachableCells = cells;
+
+    // door = a random cell among the farthest quarter (varies each session)
+    const farStart = Math.floor(cells.length*0.75);
+    const dcell = cells[farStart + ((Math.random()*(cells.length-farStart))|0)] || cells[cells.length-1];
+    door = { x:dcell.x+0.5, y:dcell.y+0.5, open:false, wob:0 };
+
+    // 3 clues at random spread-out cells (different every session)
+    const avail = cells.filter(c => !(c.x===dcell.x && c.y===dcell.y));
+    const chosen = [];
+    let guard = 0;
+    while (chosen.length < 3 && guard++ < 800) {
+      const c = avail[(Math.random()*avail.length)|0];
+      if (chosen.some(o => (o.x-c.x)**2+(o.y-c.y)**2 < 9)) continue;   // keep them >=3 tiles apart
+      if ((c.x-dcell.x)**2+(c.y-dcell.y)**2 < 4) continue;            // not on top of the door
+      chosen.push(c);
+    }
+    while (chosen.length < 3) { const c = avail[(Math.random()*avail.length)|0]; if (!chosen.includes(c)) chosen.push(c); }
+
+    // assign a random 3-digit code, one digit per clue position
+    // colours follow the asset sheet: clue 1 cyan, clue 2 purple, clue 3 green
+    const palette = [
+      { hex:"#7fe3ff", rgb:[150,235,255], glow:[60,170,225] },  // cyan
+      { hex:"#c89bff", rgb:[210,170,255], glow:[140,80,225] },  // purple
+      { hex:"#8dff9b", rgb:[170,255,170], glow:[70,205,110] },  // green
+    ];
+    clues = chosen.map((c, i) => {
+      const digit = 1 + Math.floor(Math.random()*9); // 1-9 (avoid 0 for readability)
+      return { x:c.x+0.5, y:c.y+0.5, pos:i, digit:String(digit), taken:false, wob:Math.random()*6.28, col:palette[i%3] };
+    });
+    // PUZZLE: the lock requires the digits entered in a random COLOUR order.
+    // Players read each clue's colour→digit, then read the keypad's colour sequence.
+    codeOrder = [0,1,2];
+    for (let i=codeOrder.length-1; i>0; i--){ const j=(Math.random()*(i+1))|0; const tmp=codeOrder[i]; codeOrder[i]=codeOrder[j]; codeOrder[j]=tmp; }
+    code = codeOrder.map(i => clues[i].digit).join("");
+
+    // a KEY, placed on a reachable cell away from spawn/door/clues — needed to use the keypad
+    const used = chosen.concat([dcell]);
+    const keyPool = avail.filter(c => c.d >= 3 && !used.some(o => (o.x-c.x)**2+(o.y-c.y)**2 < 4));
+    const kc = (keyPool.length ? keyPool : avail)[(Math.random()*(keyPool.length?keyPool.length:avail.length))|0];
+    key = kc ? { x:kc.x+0.5, y:kc.y+0.5, wob:Math.random()*6.28, taken:false } : null;
+  }
+
+  // spawn the difficulty's enemies on random reachable cells away from spawn
+  function spawnEnemies() {
+    enemies = [];
+    if (!CONFIG.combat) return;                 // pure-puzzle mode: no enemies
+    const pool = reachableCells.filter(c => c.d >= 5);
+    for (let i=0; i<diff.enemies && pool.length; i++) {
+      const c = pool[(Math.random()*pool.length)|0];
+      enemies.push({ x:c.x+0.5, y:c.y+0.5, hp:diff.ehp, alive:true, hurt:0, wob:Math.random()*6.28 });
+    }
+  }
+
+  // line-of-sight test between player and a point (true = wall in the way)
+  function blocked(tx, ty) {
+    const steps = 22;
+    for (let i=1; i<steps; i++) {
+      const t=i/steps, x=player.x+(tx-player.x)*t, y=player.y+(ty-player.y)*t;
+      if (isWall(x,y)) return true;
+    }
+    return false;
+  }
+
+  // ---------- Audio ----------
+  let actx=null, masterGain=null, muted=false;
+  function audio(){ if(!actx){ actx = new (window.AudioContext||window.webkitAudioContext)();
+    masterGain = actx.createGain(); masterGain.gain.value = muted?0:volume; masterGain.connect(actx.destination); }
+    if(actx.state==="suspended") actx.resume(); return actx; }
+  function beep(f,d,type,vol){ try{ const a=audio();
+    const o=a.createOscillator(), g=a.createGain();
+    o.type=type||"sine"; o.frequency.value=f; g.gain.value=vol==null?0.06:vol;
+    o.connect(g); g.connect(masterGain); const t=a.currentTime;
+    o.start(t); g.gain.exponentialRampToValueAtTime(0.0001,t+d); o.stop(t+d);
+  }catch(e){} }
+  const sPick = () => { beep(660,0.12,"triangle",0.07); beep(990,0.18,"sine",0.05); };
+  const sOpen = () => { beep(523,0.15,"sine",0.07); beep(784,0.25,"sine",0.06); beep(1046,0.4,"sine",0.05); };
+  const sErr  = () => { beep(180,0.18,"sawtooth",0.08); };
+  const sTick = () => beep(440,0.05,"square",0.04);
+  const sNear = () => beep(330,0.07,"sine",0.03);
+  const sHeart = () => { beep(60,0.14,"sine",0.16); setTimeout(()=>beep(46,0.18,"sine",0.13),140); };
+  const sShoot = () => { beep(190,0.10,"square",0.09); beep(85,0.16,"sawtooth",0.07); };
+  const sDry   = () => beep(120,0.05,"square",0.05);
+  const sHitE  = () => beep(300,0.07,"square",0.07);
+  const sKillE = () => { beep(150,0.18,"sawtooth",0.09); beep(70,0.3,"triangle",0.07); };
+  const sHurt  = () => beep(110,0.18,"sawtooth",0.10);
+  // footstep — a soft filtered-noise scuff + a low thump (slight variation each step)
+  let noiseBuf=null;
+  function getNoiseBuf(){ if(noiseBuf) return noiseBuf; const a=audio();
+    const len=Math.floor(a.sampleRate*0.2); noiseBuf=a.createBuffer(1,len,a.sampleRate);
+    const d=noiseBuf.getChannelData(0); for(let i=0;i<len;i++) d[i]=Math.random()*2-1; return noiseBuf; }
+  function sStep(){ try{ const a=audio(), t=a.currentTime;
+    const src=a.createBufferSource(); src.buffer=getNoiseBuf();
+    const lp=a.createBiquadFilter(); lp.type="lowpass"; lp.frequency.value=820+Math.random()*240;
+    const g=a.createGain(); g.gain.value=0; src.connect(lp); lp.connect(g); g.connect(masterGain);
+    g.gain.linearRampToValueAtTime(0.05, t+0.004); g.gain.exponentialRampToValueAtTime(0.0001, t+0.12);
+    src.start(t); src.stop(t+0.14);
+    const o=a.createOscillator(); o.type="sine"; o.frequency.setValueAtTime(115+Math.random()*20,t); o.frequency.exponentialRampToValueAtTime(58,t+0.1);
+    const og=a.createGain(); og.gain.value=0; o.connect(og); og.connect(masterGain);
+    og.gain.linearRampToValueAtTime(0.055,t+0.01); og.gain.exponentialRampToValueAtTime(0.0001,t+0.13);
+    o.start(t); o.stop(t+0.15);
+  }catch(e){} }
+  // monster growl — guttural, stereo-panned toward the creature, louder up close
+  function sGrowl(pan, vol){ try{ const a=audio(), t=a.currentTime;
+    const o1=a.createOscillator(), o2=a.createOscillator(), g=a.createGain(), lp=a.createBiquadFilter(), p=a.createStereoPanner?a.createStereoPanner():null;
+    o1.type="sawtooth"; o2.type="sawtooth"; o1.frequency.value=70+Math.random()*20; o2.frequency.value=o1.frequency.value*1.5;
+    const vib=a.createOscillator(), vg=a.createGain(); vib.frequency.value=11+Math.random()*6; vg.gain.value=14; vib.connect(vg); vg.connect(o1.frequency); vg.connect(o2.frequency);
+    lp.type="lowpass"; lp.frequency.value=520; o1.connect(g); o2.connect(g); g.connect(lp);
+    if(p){ p.pan.value=Math.max(-1,Math.min(1,pan)); lp.connect(p); p.connect(masterGain); } else { lp.connect(masterGain); }
+    g.gain.value=0; g.gain.linearRampToValueAtTime(vol, t+0.08); g.gain.exponentialRampToValueAtTime(0.0001, t+0.5);
+    o1.start(t); o2.start(t); vib.start(t); o1.stop(t+0.55); o2.stop(t+0.55); vib.stop(t+0.55);
+  }catch(e){} }
+  let growlTimer = 1.5;
+
+  // creepy spawn cue + jumpscare stinger
+  function sWhisper(){ try{ const a=audio(), t=a.currentTime;
+    const o=a.createOscillator(); o.type="sine"; o.frequency.setValueAtTime(70,t); o.frequency.linearRampToValueAtTime(125,t+1.2);
+    const g=a.createGain(); g.gain.value=0; o.connect(g); g.connect(masterGain);
+    g.gain.linearRampToValueAtTime(0.05,t+0.4); g.gain.exponentialRampToValueAtTime(0.0001,t+1.4); o.start(t); o.stop(t+1.5);
+  }catch(e){} }
+  function sStinger(){ try{ const a=audio(), t=a.currentTime;
+    [220,233,330,494].forEach(f=>{ const o=a.createOscillator(); o.type="sawtooth"; o.frequency.value=f;
+      const g=a.createGain(); g.gain.value=0; o.connect(g); g.connect(masterGain);
+      g.gain.linearRampToValueAtTime(0.12,t+0.02); g.gain.exponentialRampToValueAtTime(0.0001,t+0.6); o.start(t); o.stop(t+0.65); });
+    const b=a.createOscillator(); b.type="sine"; b.frequency.setValueAtTime(140,t); b.frequency.exponentialRampToValueAtTime(38,t+0.5);
+    const bg=a.createGain(); bg.gain.value=0; b.connect(bg); bg.connect(masterGain);
+    bg.gain.linearRampToValueAtTime(0.26,t+0.02); bg.gain.exponentialRampToValueAtTime(0.0001,t+0.75); b.start(t); b.stop(t+0.8);
+  }catch(e){} }
+
+  // ---------- Background music: CreateJS SoundJS (file) with synth fallback ----------
+  let music=null, cjsMusic=null, cjsRegistered=false;
+  const cjsAvail = () => !!(window.createjs && createjs.Sound && CONFIG.music);
+  function startMusic(){
+    if (cjsAvail()) { startMusicCJS(); return; }   // play the configured track
+    startMusicSynth();                              // otherwise the generative ambient
+  }
+  function startMusicCJS(){ try{
+    const play = () => { try { createjs.Sound.volume = muted?0:volume;
+      if (cjsMusic) cjsMusic.stop(); cjsMusic = createjs.Sound.play("er-bgm", { loop:-1 }); } catch(e){} };
+    if (!cjsRegistered){
+      cjsRegistered = true;
+      createjs.Sound.on("fileload", (e) => { if (e.id==="er-bgm" && running) play(); });
+      createjs.Sound.registerSound({ src:CONFIG.music, id:"er-bgm" });
+      try { if (createjs.Sound.loadComplete && createjs.Sound.loadComplete("er-bgm")) play(); } catch(e){}
+    } else play();
+  }catch(e){ startMusicSynth(); } }
+  function startMusicSynth(){ try{ if(music) return; const a=audio();
+    const out=a.createGain(); out.gain.value=0; out.connect(masterGain);
+    out.gain.linearRampToValueAtTime(0.06, a.currentTime+3);            // slow fade-in
+    const lp=a.createBiquadFilter(); lp.type="lowpass"; lp.frequency.value=420; lp.Q.value=4; lp.connect(out);
+    const o1=a.createOscillator(); o1.type="sawtooth"; o1.frequency.value=55;
+    const o2=a.createOscillator(); o2.type="sawtooth"; o2.frequency.value=55.4;
+    const o3=a.createOscillator(); o3.type="sine";     o3.frequency.value=82.4;   // hollow fifth
+    const dg=a.createGain(); dg.gain.value=0.5; o1.connect(dg); o2.connect(dg); o3.connect(dg); dg.connect(lp);
+    const lfo=a.createOscillator(); lfo.frequency.value=0.06; const lg=a.createGain(); lg.gain.value=190;
+    lfo.connect(lg); lg.connect(lp.frequency);                          // slow filter sweep = "breathing"
+    o1.start(); o2.start(); o3.start(); lfo.start();
+    music={out, nodes:[o1,o2,o3,lfo], noteTimer:3+Math.random()*4};
+  }catch(e){} }
+  function stopMusic(){
+    if (cjsMusic){ try{ cjsMusic.stop(); }catch(e){} cjsMusic=null; }
+    if(!music||!actx) return; const m=music; music=null; const t=actx.currentTime;
+    try{ m.out.gain.cancelScheduledValues(t); m.out.gain.setValueAtTime(m.out.gain.value,t); m.out.gain.linearRampToValueAtTime(0,t+0.6); }catch(e){}
+    setTimeout(()=>m.nodes.forEach(n=>{try{n.stop()}catch(e){}}), 700); }
+  function eerieNote(){ try{ const a=audio(), t=a.currentTime;
+    const scale=[131,139,156,175,196,208]; const f=scale[(Math.random()*scale.length)|0]*(Math.random()<0.5?1:0.5);
+    const o=a.createOscillator(); o.type="triangle"; o.frequency.value=f;
+    const g=a.createGain(); g.gain.value=0; o.connect(g); g.connect(masterGain);
+    g.gain.linearRampToValueAtTime(0.028,t+0.7); g.gain.exponentialRampToValueAtTime(0.0001,t+3.2); o.start(t); o.stop(t+3.3);
+  }catch(e){} }
+
+  // screen shake trigger
+  function shake(mag,dur){ shakeMag=mag; shakeDur=dur; shakeT=dur; }
+
+  // ---------- Combat: shooting ----------
+  function shoot(){
+    if (!CONFIG.combat) return;                 // no gun in pure-puzzle mode
+    if (!running || paused || winning || gamePaused) return;
+    if (shootCool > 0) return;
+    if (player.ammo <= 0) { sDry(); return; }
+    player.ammo--; shootCool = 0.32; muzzle = 1; sShoot(); shake(2.2, 0.12);
+    // hitscan: nearest alive enemy within a narrow cone in front, with clear line of sight
+    let best=null, bestDist=Infinity;
+    for (const en of enemies){
+      if (!en.alive) continue;
+      const dx=en.x-player.x, dy=en.y-player.y, dist=Math.hypot(dx,dy);
+      let ang=Math.atan2(dy,dx)-player.dir;
+      while(ang>Math.PI)ang-=2*Math.PI; while(ang<-Math.PI)ang+=2*Math.PI;
+      const aim = 0.13 + 0.22/Math.max(1,dist);     // closer enemies are easier to hit
+      if (Math.abs(ang)<aim && dist<bestDist && !blocked(en.x,en.y)){ best=en; bestDist=dist; }
+    }
+    if (best){
+      best.hp--; best.hurt=0.22; sHitE();
+      burst(best.x, best.y, [200,40,30], 14, {spd:1.4, life:0.7, up:0.8});  // blood
+      if (best.hp<=0){ best.alive=false; sKillE(); burst(best.x,best.y,[150,20,16],26,{spd:2,life:1.0,up:1.0}); }
+    }
+  }
+
+  function updateEnemies(dt){
+    let near=null, nearD=1e9;
+    for (const en of enemies){
+      if (!en.alive) continue;
+      en.wob += dt*4;
+      if (en.hurt>0) en.hurt-=dt;
+      const dx=player.x-en.x, dy=player.y-en.y, dist=Math.hypot(dx,dy);
+      if (dist<nearD){ nearD=dist; near=en; }
+      if (dist<8 && !blocked(en.x,en.y)){                    // chase when seen
+        const es=diff.espeed*dt;
+        const nx=en.x+(dx/dist)*es, ny=en.y+(dy/dist)*es;
+        if (!isWall(nx,en.y)) en.x=nx;
+        if (!isWall(en.x,ny)) en.y=ny;
+      }
+      if (dist<0.7){                                          // contact damage
+        player.health -= diff.edmg*dt; hurtT=0.25;
+        if (Math.random()<dt*1.6) sHurt();
+        updateHUD();
+      }
+    }
+    // growl when a creature is near — panned toward it, louder/closer = more often
+    growlTimer -= dt;
+    if (near && nearD < 7.5 && growlTimer <= 0) {
+      const ang = Math.atan2(near.y-player.y, near.x-player.x) - player.dir;
+      const prox = 1 - nearD/7.5;
+      sGrowl(Math.sin(ang), 0.05 + prox*0.17);
+      growlTimer = 0.7 + (1-prox)*2.4 + Math.random()*0.4;
+    }
+  }
+
+  // ---------- Sizing ----------
+  function resize() {
+    const rect = root.getBoundingClientRect();
+    // guard against zero/!finite layout (e.g. a hidden Webflow wrapper before reveal)
+    let cw = rect.width;
+    if (!isFinite(cw) || cw < 10) cw = Math.min(960, Math.max(360, window.innerWidth || 640));
+    const ratio = (rect.width > 0 && rect.height > 0) ? (rect.height/rect.width) : (10/16);
+    // cap internal render resolution (= ray count) lower on touch devices for performance
+    const cap = matchMedia("(pointer:coarse)").matches ? 440 : 560;
+    const targetW = Math.min(cap, Math.max(340, cw));
+    W = Math.round(targetW); H = Math.max(120, Math.round(targetW * ratio));
+    canvas.width = W; canvas.height = H;
+    // aspect-adaptive horizontal FOV: keeps 16:10 at ~60°, widens on widescreen so nothing zooms/looks oversized
+    FOV = Math.max(1.0, Math.min(1.9, 2*Math.atan((W/H)*0.36)));
+    ctx.imageSmoothingEnabled = false;   // crisp, pixel-art scaling
+    root.classList.toggle("short", rect.height > 0 && rect.height < 320);  // compact menu on short embeds
+  }
+  window.addEventListener("resize", () => { resize(); updateOrientationHint(); });
+
+  // ---------- Input ----------
+  const kc = (e) => e.code || e.key;
+  window.addEventListener("keydown", (e) => {
+    if (!running) return;
+    if (keypad.classList.contains("show")) {
+      if (e.key >= "0" && e.key <= "9") padPress(e.key);
+      else if (e.key === "Enter") padEnter();
+      else if (e.key === "Backspace" || e.key === "Escape") { if (e.key==="Escape") hideKeypad(); else padClear(); }
+      e.preventDefault(); return;
+    }
+    if (kc(e) === "Escape") { quitToMenu(); return; }   // leave to menu
+    if (kc(e) === "KeyP") { togglePause(); return; }     // pause / resume
+    if (gamePaused) return;
+    keys[kc(e)] = true;
+    if (kc(e) === "KeyE") interact();
+    if (kc(e) === "Space" || kc(e) === "Enter") shoot();
+    if (["ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Space"].includes(kc(e))) e.preventDefault();
+  });
+  window.addEventListener("keyup", (e) => { keys[kc(e)] = false; });
+
+  canvas.addEventListener("mousedown", () => {
+    if (!running || keypad.classList.contains("show")) return;
+    shoot();
+    if (document.pointerLockElement !== canvas && canvas.requestPointerLock) canvas.requestPointerLock();
+  });
+  document.addEventListener("mousemove", (e) => {
+    if (running && !paused && document.pointerLockElement === canvas) yawVel += e.movementX * 0.0022;
+  });
+
+  function interact() {
+    if (!running || gamePaused) return;
+    if (nearDoor) openKeypad();
+  }
+
+  // ---------- Keypad logic ----------
+  function openKeypad() {
+    if (document.exitPointerLock) document.exitPointerLock();
+    paused = true; entry = ""; renderPad();
+    // show the required colour order above each digit box
+    padOrder.forEach((dot,j)=>{ const hex = clues[codeOrder[j]].col.hex;
+      dot.style.background = hex; dot.style.boxShadow = "0 0 8px " + hex; });
+    keypad.classList.add("show");
+  }
+  function hideKeypad() { keypad.classList.remove("show"); keypad.classList.remove("bad"); paused = false; }
+  function renderPad() { padDisp.forEach((d,i)=> d.textContent = entry[i] || ""); }
+  function padPress(n) { if (entry.length < 3) { entry += n; renderPad(); sTick(); } }
+  function padClear() { entry = ""; renderPad(); }
+  function padEnter() {
+    if (entry.length < 3) { sErr(); return; }
+    if (entry === code) { door.open = true; sOpen(); hideKeypad();
+      // escape cinematic: gold burst + bright flash + screen shake, then resolve after a beat
+      burst(door.x, door.y, [255,215,130], 72, {spd:2.4, life:1.5, up:1.7, sz:1.9});
+      flashCol = "255,240,200"; flashAlpha = 0.95; shake(7, 0.7); paused = true; winning = true;
+      setTimeout(() => { winning = false; endGame(true); }, 1150); }
+    else { sErr(); shake(3, 0.25); keypad.classList.add("bad"); setTimeout(()=>keypad.classList.remove("bad"), 420); entry=""; renderPad(); }
+  }
+  document.querySelectorAll(".er-key").forEach(btn => btn.addEventListener("click", () => {
+    const t = btn.textContent;
+    if (btn.classList.contains("ok")) padEnter();
+    else if (btn.classList.contains("clr")) padClear();
+    else padPress(t);
+  }));
+
+  // ---------- Movement ----------
+  function tryMove(nx, ny) {
+    const pad = 0.18;
+    if (!isWall(nx + Math.sign(nx-player.x)*pad, player.y)) player.x = nx;
+    if (!isWall(player.x, ny + Math.sign(ny-player.y)*pad)) player.y = ny;
+  }
+
+  function update(dt) {
+    torchT += dt;
+    if (shootCool>0) shootCool-=dt;
+    if (muzzle>0) muzzle-=dt*4;
+    if (hurtT>0) hurtT-=dt;
+    if (winning) { updateMotes(dt); updateParts(dt); updateTorches(dt); return; }  // play escape cinematic
+    // timer
+    const prev = Math.ceil(timeLeft);
+    timeLeft -= dt;
+    if (Math.ceil(timeLeft) !== prev && timeLeft <= 10 && timeLeft > 0) sTick();
+    if (timeLeft <= 0) { timeLeft = 0; updateHUD(); endGame(false); return; }
+
+    // heartbeat under the wire — speeds up as the clock nears zero
+    if (timeLeft <= 15) {
+      hbTimer -= dt;
+      if (hbTimer <= 0) { hbTimer = 0.5 + (timeLeft/15)*0.7; sHeart(); }
+    }
+
+    if (!paused) {
+      const turn = 2.6*dt;
+      if (keys.ArrowLeft || keys.KeyQ) player.dir -= turn;
+      if (keys.ArrowRight || keys.KeyE && false) {} // KeyE reserved for interact
+      if (keys.ArrowRight) player.dir += turn;
+      player.dir += yawVel; yawVel *= 0.6;
+
+      const spd = 2.6*dt;
+      let mx=0,my=0,moving=false;
+      if (keys.KeyW||keys.ArrowUp){ mx+=Math.cos(player.dir); my+=Math.sin(player.dir); moving=true; }
+      if (keys.KeyS||keys.ArrowDown){ mx-=Math.cos(player.dir); my-=Math.sin(player.dir); moving=true; }
+      if (keys.KeyA){ mx+=Math.cos(player.dir-Math.PI/2); my+=Math.sin(player.dir-Math.PI/2); moving=true; }
+      if (keys.KeyD){ mx+=Math.cos(player.dir+Math.PI/2); my+=Math.sin(player.dir+Math.PI/2); moving=true; }
+      if (touch.active) {
+        mx += Math.cos(player.dir)*-touch.fy + Math.cos(player.dir+Math.PI/2)*touch.fx;
+        my += Math.sin(player.dir)*-touch.fy + Math.sin(player.dir+Math.PI/2)*touch.fx;
+        if (Math.abs(touch.fx)+Math.abs(touch.fy) > 0.05) moving = true;
+      }
+      const len = Math.hypot(mx,my)||1;
+      tryMove(player.x + (mx/len)*spd, player.y + (my/len)*spd);
+      player.bob += moving ? dt*9 : 0;
+      // footstep cadence while walking
+      if (moving) { stepTimer -= dt; if (stepTimer <= 0){ sStep(); stepTimer = 0.42; } }
+      else stepTimer = 0.12;   // next step fires quickly when you start moving again
+    }
+
+    // clue pickup
+    for (const c of clues) {
+      c.wob += dt*3;
+      if (c.taken) continue;
+      if (Math.hypot(c.x-player.x, c.y-player.y) < 0.55) {
+        c.taken = true; found++;
+        const slot = codeSlots[c.pos];
+        slot.textContent = c.digit; slot.classList.add("filled");
+        slot.style.color = c.col.hex; slot.style.borderColor = c.col.hex;
+        slot.style.boxShadow = `0 0 8px ${c.col.hex}`; slot.style.opacity = "1";
+        sPick(); updateHUD();
+        showToast(found >= 3 ? t("objGoDoor") : STR[lang].clue(c.digit));   // guide to the door once all found
+        burst(c.x, c.y, c.col.rgb, 28, {spd:1.7, life:1.0, up:1.1});  // colored pickup burst
+        flashCol = c.col.rgb.join(","); flashAlpha = 0.2;
+      }
+    }
+
+    // door proximity
+    door.wob += dt*2;
+    const wasNear = nearDoor;
+    nearDoor = Math.hypot(door.x-player.x, door.y-player.y) < 1.35;
+    if (nearDoor && !wasNear) sNear();
+    prompt.classList.toggle("show", nearDoor && !paused);
+    const useBtn = document.getElementById("er-use");
+    useBtn.textContent = nearDoor ? t("use") : (CONFIG.combat ? t("fire") : t("use"));
+    useBtn.style.opacity = nearDoor ? "1" : "0.85";
+
+    updateEnemies(dt);
+    if (player.health <= 0) { player.health = 0; updateHUD(); endGame(false, "died"); return; }
+
+    revealAround();
+    updatePhantom(dt);
+    if (music){ music.noteTimer -= dt; if (music.noteTimer <= 0){ music.noteTimer = 4+Math.random()*6; eerieNote(); } }
+    updateMotes(dt); updateParts(dt); updateTorches(dt);
+  }
+
+  // ---------- Rendering ----------
+  const zbuf = new Float32Array(2048);
+  function render(dt) {
+    const torch = 0.92 + Math.sin(torchT*9)*0.05 + Math.sin(torchT*23)*0.03; // flicker
+    const horizon = H*0.5 + Math.sin(player.bob)*4 + Math.sin(torchT*0.7)*2;  // walk bob + idle sway
+    horizonG = horizon;
+
+    // screen shake: translate the 3D scene (post-FX stay screen-space, drawn after restore)
+    let ox=0, oy=0;
+    if (shakeT>0){ const amp = shakeMag*Math.max(0,shakeT/shakeDur);
+      ox=(Math.random()*2-1)*amp; oy=(Math.random()*2-1)*amp; }
+    ctx.save(); ctx.translate(ox,oy);
+    const M = 9;  // overdraw margin so shake never reveals edges
+
+    // ceiling & floor (dark stone)
+    let g = ctx.createLinearGradient(0,-M,0,horizon);
+    g.addColorStop(0,"#0b0d12"); g.addColorStop(1,"#1b1d24");
+    ctx.fillStyle=g; ctx.fillRect(-M,-M,W+2*M,horizon+M);
+    g = ctx.createLinearGradient(0,horizon,0,H+M);
+    g.addColorStop(0,"#201d18"); g.addColorStop(1,"#08070a");
+    ctx.fillStyle=g; ctx.fillRect(-M,horizon,W+2*M,H-horizon+2*M);
+
+    // walls (DDA raycast)
+    for (let col=0; col<W; col++) {
+      const camX = 2*col/W - 1;
+      const rayDir = player.dir + Math.atan(camX*Math.tan(FOV/2));
+      const rdx=Math.cos(rayDir), rdy=Math.sin(rayDir);
+      let mapX=player.x|0, mapY=player.y|0;
+      const dX=Math.abs(1/(rdx||1e-9)), dY=Math.abs(1/(rdy||1e-9));
+      let stepX,stepY,sX,sY;
+      if(rdx<0){stepX=-1;sX=(player.x-mapX)*dX;} else {stepX=1;sX=(mapX+1-player.x)*dX;}
+      if(rdy<0){stepY=-1;sY=(player.y-mapY)*dY;} else {stepY=1;sY=(mapY+1-player.y)*dY;}
+      let hit=0,side=0,guard=0;
+      while(!hit && guard++<64){
+        if(sX<sY){sX+=dX;mapX+=stepX;side=0;} else {sY+=dY;mapY+=stepY;side=1;}
+        if(mapX>=0&&mapY>=0&&mapX<MAP_W&&mapY<MAP_H){            // reveal seen cells on minimap
+          const dd = side===0?(sX-dX):(sY-dY);
+          if(dd < 7.5) discovered[mapY][mapX] = true;
+        }
+        if(isWall(mapX,mapY)) hit=1;
+      }
+      const perp = side===0 ? (sX-dX) : (sY-dY);
+      const corrected = perp*Math.cos(rayDir-player.dir);
+      zbuf[col] = corrected;
+      const lineH = Math.min(H*6, H/Math.max(0.05,corrected));
+      const y0 = horizon - lineH/2;
+      // pick the texture column where the ray hit the wall (wall image if loaded, else procedural)
+      const tex = imgOK(IMG.wall) ? IMG.wall : wallTex[((mapX*7+mapY*13)%wallTex.length+wallTex.length)%wallTex.length];
+      const tW = tex.naturalWidth || TEX, tH = tex.naturalHeight || TEX;
+      let wallX = side===0 ? (player.y + perp*rdy) : (player.x + perp*rdx);
+      wallX -= Math.floor(wallX);
+      let texX = (wallX*tW)|0;
+      if (side===0 && rdx>0) texX = tW-1-texX;
+      if (side===1 && rdy<0) texX = tW-1-texX;
+      ctx.drawImage(tex, texX, 0, 1, tH, col, y0, 1, lineH);
+      // torch-falloff shading + darker side faces
+      let light = Math.max(0, 1 - corrected/(6.6*torch));
+      let dark = 1 - light; if (side===1) dark = Math.min(0.95, dark+0.2);
+      if (dark > 0.01){ ctx.fillStyle = `rgba(6,5,9,${dark.toFixed(3)})`; ctx.fillRect(col, y0, 1, lineH); }
+    }
+
+    // sprites (clues + door + enemies), far -> near
+    const sprites = [];
+    for (const c of clues) if (!c.taken) sprites.push({type:"clue", o:c, d:(c.x-player.x)**2+(c.y-player.y)**2});
+    for (const en of enemies) if (en.alive) sprites.push({type:"enemy", o:en, d:(en.x-player.x)**2+(en.y-player.y)**2});
+    sprites.push({type:"door", o:door, d:(door.x-player.x)**2+(door.y-player.y)**2});
+    sprites.sort((a,b)=>b.d-a.d);
+
+    for (const s of sprites) {
+      const o = s.o;
+      const dx=o.x-player.x, dy=o.y-player.y;
+      let ang = Math.atan2(dy,dx) - player.dir;
+      while(ang>Math.PI) ang-=2*Math.PI; while(ang<-Math.PI) ang+=2*Math.PI;
+      if (Math.abs(ang) > FOV/2 + 0.4) continue;
+      const dist = Math.hypot(dx,dy);
+      const screenX = (0.5 + Math.tan(ang)/(2*Math.tan(FOV/2)))*W;
+      const col = screenX|0;
+      if (col>=0 && col<W && zbuf[col] < dist-0.2) continue; // wall occludes
+      if (s.type==="clue") drawClue(screenX, horizon, Math.min(H, H/dist), dist, o, torch);
+      else if (s.type==="enemy") drawEnemy(screenX, horizon, Math.min(H*1.2, H/dist), dist, o);
+      else drawDoor(screenX, horizon, Math.min(H*1.3, H/dist), dist, o, torch);
+    }
+
+    // ---- the lurking phantom (billboard, wall-occluded) ----
+    if (phantom){
+      const dx=phantom.x-player.x, dy=phantom.y-player.y;
+      let ang=Math.atan2(dy,dx)-player.dir;
+      while(ang>Math.PI) ang-=2*Math.PI; while(ang<-Math.PI) ang+=2*Math.PI;
+      if (Math.abs(ang) <= FOV/2+0.4){
+        const dist=Math.hypot(dx,dy);
+        const sx=(0.5+Math.tan(ang)/(2*Math.tan(FOV/2)))*W, col=sx|0;
+        if (!(col>=0 && col<W && zbuf[col] < dist-0.2))
+          drawPhantom(sx, horizon, Math.min(H*1.2, H/dist), dist, phantom);
+      }
+    }
+
+    // ---- torch sprites (animated billboards, wall-occluded, bracket flipped to the wall side) ----
+    if (imgOK(IMG.fire[0])) for (const t of torches){
+      const dx=t.x-player.x, dy=t.y-player.y;
+      const tanH = 2*Math.tan(FOV/2);
+      let a=Math.atan2(dy,dx)-player.dir; while(a>Math.PI)a-=6.283; while(a<-Math.PI)a+=6.283;
+      if (Math.abs(a) > FOV/2+0.4) continue;
+      const d=Math.hypot(dx,dy), sx=(0.5+Math.tan(a)/tanH)*W, col=sx|0;
+      if (col>=0 && col<W && zbuf[col] < d-0.1) continue;        // behind a wall
+      const scale=H/d, fr=IMG.fire[Math.floor(t.ph*7)%3];
+      const ih=Math.min(H*1.2, scale*0.62), iw=ih*(fr.naturalWidth/fr.naturalHeight);
+      const sy=horizonG+(0.5-t.z)*scale;
+      // is the wall it's mounted on to the left or right on screen? flip the sconce toward it
+      const wpx=t.x+t.wx*0.35, wpy=t.y+t.wy*0.35;
+      let wAng=Math.atan2(wpy-player.y, wpx-player.x)-player.dir; while(wAng>Math.PI)wAng-=6.283; while(wAng<-Math.PI)wAng+=6.283;
+      const wallSx=(0.5+Math.tan(wAng)/tanH)*W;
+      const flip = wallSx > sx;   // wall is on the right → mirror so the bracket points right
+      if (flip){ ctx.save(); ctx.translate(sx,0); ctx.scale(-1,1);
+        ctx.drawImage(fr, -iw/2, sy-ih*0.5, iw, ih); ctx.restore(); }
+      else ctx.drawImage(fr, sx-iw/2, sy-ih*0.5, iw, ih);
+    }
+
+    // ---- torches light pool, dust motes, particle bursts (additive glow) ----
+    ctx.globalCompositeOperation = "lighter";
+    for (const t of torches){
+      const f = 0.75 + 0.25*Math.sin(t.ph*7) + 0.12*Math.sin(t.ph*17);  // independent flicker
+      drawWorldGlow(t.x, t.y, t.z,        0.42*f, [255,150,50],  0.55, true, 14); // warm light pool
+      drawWorldGlow(t.x, t.y, t.z-0.10,   0.10*f, [255,225,150], 0.7,  true, 14); // glow at the flame
+    }
+    const dustA = 0.22*torch;
+    for (const m of motes) drawWorldGlow(m.x, m.y, m.z, 0.055*m.sz, DUST, dustA, true);
+    for (const p of parts) drawWorldGlow(p.x, p.y, p.z, 0.06*p.sz, p.rgb, 0.75*(p.life/p.max), false);
+    ctx.globalCompositeOperation = "source-over"; ctx.globalAlpha = 1;
+
+    ctx.restore();  // end screen-shake transform — post-FX below are screen-space
+
+    // torch vignette (claustrophobic), breathing slightly with the flicker (lighter in calm mood)
+    const vigDark = CONFIG.mood==="calm" ? 0.52 : 0.78;
+    const v = ctx.createRadialGradient(W/2,H/2,H*(CONFIG.mood==="calm"?0.26:0.18)*torch, W/2,H/2,H*0.72);
+    v.addColorStop(0,"rgba(0,0,0,0)"); v.addColorStop(1,`rgba(0,0,0,${vigDark})`);
+    ctx.fillStyle=v; ctx.fillRect(0,0,W,H);
+
+    // time-running-out red vignette (strobes near zero; steady & dim when flashes are reduced)
+    if (timeLeft <= 15 && running) {
+      const k = 1 - timeLeft/15;
+      const pulse = reduceFx ? k*0.45 : (0.5 + 0.5*Math.sin(torchT*(timeLeft<7?11:6))) * k;
+      const rv = ctx.createRadialGradient(W/2,H/2,H*0.2, W/2,H/2,H*0.78);
+      rv.addColorStop(0,"rgba(0,0,0,0)"); rv.addColorStop(1,`rgba(170,18,8,${(0.55*pulse).toFixed(3)})`);
+      ctx.fillStyle=rv; ctx.fillRect(0,0,W,H);
+    }
+
+    // hurt flash (red wash when an enemy claws you)
+    if (hurtT > 0){ ctx.fillStyle=`rgba(180,20,12,${((reduceFx?0.16:0.4)*hurtT/0.25).toFixed(3)})`; ctx.fillRect(0,0,W,H); }
+
+    // weapon + crosshair + health/ammo
+    drawWeapon();
+    drawCombatHUD();
+
+    // film grain
+    drawGrain();
+
+    // event flash + fade-in from black (event flash capped low when flashes are reduced)
+    if (flashAlpha > 0.001){ const fa = reduceFx ? Math.min(flashAlpha,0.1) : flashAlpha; ctx.fillStyle=`rgba(${flashCol},${fa.toFixed(3)})`; ctx.fillRect(0,0,W,H); }
+    if (fadeAlpha  > 0.001){ ctx.fillStyle=`rgba(8,6,10,${fadeAlpha.toFixed(3)})`; ctx.fillRect(0,0,W,H); }
+
+    drawMinimap();
+    if (scareT > 0) drawScare();   // jumpscare on top of everything
+  }
+
+  function drawClue(cx, horizon, size, dist, c, torch) {
+    const fog = Math.max(0.3, 1 - dist/9);
+    const r = size*0.18, y = horizon + Math.sin(c.wob)*size*0.04;
+    const RGB = c.col.rgb, G = c.col.glow;
+    // coloured glow halo (keeps the colour-order puzzle readable)
+    const glow = ctx.createRadialGradient(cx,y,0, cx,y,r*2.6);
+    glow.addColorStop(0,`rgba(${RGB[0]},${RGB[1]},${RGB[2]},${0.9*fog})`);
+    glow.addColorStop(0.5,`rgba(${G[0]},${G[1]},${G[2]},${0.4*fog})`);
+    glow.addColorStop(1,`rgba(${G[0]},${G[1]},${G[2]},0)`);
+    ctx.fillStyle=glow; ctx.beginPath(); ctx.arc(cx,y,r*2.6,0,6.28); ctx.fill();
+    if (imgOK(IMG.chest)) {
+      const h=size*0.46, w=h*(IMG.chest.naturalWidth/IMG.chest.naturalHeight);
+      ctx.save(); ctx.globalAlpha=Math.min(1, fog+0.35);
+      ctx.drawImage(IMG.chest, cx-w/2, y-h*0.5, w, h);
+      ctx.restore();
+      if (dist < 7) {   // coloured digit floating above the chest
+        ctx.font=`900 ${Math.max(11, h*0.4)|0}px "Trebuchet MS", sans-serif`;
+        ctx.textAlign="center"; ctx.textBaseline="bottom"; ctx.lineWidth=3;
+        ctx.strokeStyle=`rgba(0,0,0,${fog})`; ctx.strokeText(c.digit, cx, y-h*0.55);
+        ctx.fillStyle=`rgba(${RGB[0]},${RGB[1]},${RGB[2]},${fog})`; ctx.fillText(c.digit, cx, y-h*0.55);
+        ctx.textBaseline="alphabetic";
+      }
+    } else {
+      // fallback: faceted crystal with the digit
+      ctx.fillStyle=`rgba(${RGB[0]},${RGB[1]},${RGB[2]},1)`;
+      ctx.beginPath();
+      ctx.moveTo(cx, y-r); ctx.lineTo(cx+r*0.72, y); ctx.lineTo(cx, y+r); ctx.lineTo(cx-r*0.72, y);
+      ctx.closePath(); ctx.fill();
+      ctx.strokeStyle=`rgba(255,255,255,${0.55*fog})`; ctx.lineWidth=Math.max(1,r*0.12); ctx.stroke();
+      if (dist < 6.5) {
+        ctx.fillStyle=`rgba(18,16,30,${fog})`;
+        ctx.font=`900 ${Math.max(8, r*1.05)|0}px "Trebuchet MS", sans-serif`;
+        ctx.textAlign="center"; ctx.textBaseline="middle";
+        ctx.fillText(c.digit, cx, y+1); ctx.textBaseline="alphabetic";
+      }
+    }
+  }
+
+  function drawDoor(cx, horizon, size, dist, d, torch) {
+    const fog = Math.max(0.28, 1 - dist/12);
+    if (imgOK(IMG.door)) {
+      const h = size*1.06, w = h*(IMG.door.naturalWidth/IMG.door.naturalHeight);
+      const x = cx - w/2, y0 = horizon - h*0.5;
+      const halo = ctx.createRadialGradient(cx, horizon, 0, cx, horizon, w*1.1);
+      halo.addColorStop(0, d.open ? `rgba(110,255,150,${0.5*fog})` : `rgba(255,170,60,${0.3*fog})`);
+      halo.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle=halo; ctx.fillRect(cx-w, y0-h*0.1, w*2, h*1.25);
+      ctx.save(); ctx.globalAlpha = Math.min(1, fog+0.3); ctx.drawImage(IMG.door, x, y0, w, h); ctx.restore();
+      if (dist < 4.5) {
+        ctx.font=`900 ${Math.max(11, w*0.16)|0}px Trebuchet MS, sans-serif`; ctx.textAlign="center";
+        ctx.lineWidth=3; ctx.strokeStyle=`rgba(0,0,0,${fog})`; ctx.strokeText(t("exit"), cx, y0-3);
+        ctx.fillStyle=`rgba(255,235,180,${fog})`; ctx.fillText(t("exit"), cx, y0-3);
+      }
+      return;
+    }
+    const w = size*0.6, h = size*0.95;
+    const x = cx - w/2, top = horizon - h*0.55;
+    // glow halo when locked
+    const halo = ctx.createRadialGradient(cx, top+h*0.5, 0, cx, top+h*0.5, w*1.2);
+    halo.addColorStop(0, d.open ? `rgba(120,255,150,${0.5*fog})` : `rgba(255,170,60,${0.35*fog})`);
+    halo.addColorStop(1,"rgba(0,0,0,0)");
+    ctx.fillStyle=halo; ctx.fillRect(x-w*0.5, top-h*0.1, w*2, h*1.2);
+    // frame
+    ctx.fillStyle=`rgba(${70*fog|0},${56*fog|0},${40*fog|0},1)`;
+    ctx.fillRect(x-w*0.08, top-h*0.04, w*1.16, h*1.06);
+    // planks
+    for (let i=0;i<4;i++){
+      const shade = 0.7 + (i%2)*0.18;
+      ctx.fillStyle=`rgba(${110*fog*shade|0},${74*fog*shade|0},${42*fog*shade|0},1)`;
+      ctx.fillRect(x + i*w/4, top, w/4-1, h);
+    }
+    // metal bands + iron studs
+    const bandY = [top+h*0.12, top+h*0.80];
+    ctx.fillStyle=`rgba(${60*fog|0},${60*fog|0},${66*fog|0},1)`;
+    bandY.forEach(by => ctx.fillRect(x, by, w, h*0.06));
+    ctx.fillStyle=`rgba(${150*fog|0},${150*fog|0},${160*fog|0},1)`;
+    const studR = Math.max(1, w*0.035);
+    bandY.forEach(by => { for (let i=0;i<5;i++){
+      ctx.beginPath(); ctx.arc(x + w*(0.1+i*0.2), by + h*0.03, studR, 0, 6.28); ctx.fill();
+    }});
+    // lock / keyhole
+    const ly = top+h*0.5, lr = w*0.12;
+    ctx.fillStyle = d.open ? `rgba(120,255,150,1)` : `rgba(255,180,70,1)`;
+    ctx.beginPath(); ctx.arc(cx, ly, lr, 0, 6.28); ctx.fill();
+    ctx.fillStyle="#1a1208"; ctx.fillRect(cx-lr*0.25, ly, lr*0.5, lr*1.1);
+    ctx.beginPath(); ctx.arc(cx, ly, lr*0.4, 0, 6.28); ctx.fill();
+    // EXIT label
+    if (dist < 4.5) {
+      ctx.fillStyle=`rgba(255,235,180,${fog})`;
+      ctx.font = `900 ${Math.max(10,w*0.18)|0}px Trebuchet MS, sans-serif`;
+      ctx.textAlign="center"; ctx.fillText(t("exit"), cx, top-h*0.06);
+    }
+  }
+
+  function drawPhantom(cx, horizon, size, dist, ph) {
+    const fog = Math.max(0.18, 1 - dist/11);
+    const flick = 0.55 + 0.45*Math.sin(ph.eye*18) + 0.1*Math.sin(ph.eye*47);
+    const fadeIn  = Math.min(1, ph.t/0.7);
+    const fadeOut = ph.t>ph.maxt-0.9 ? Math.max(0,(ph.maxt-ph.t)/0.9) : 1;
+    const a = fadeIn*fadeOut;
+    if (imgOK(IMG.phantom)) {
+      const h=size*1.05, w=h*(IMG.phantom.naturalWidth/IMG.phantom.naturalHeight);
+      ctx.save(); ctx.globalAlpha = a*(0.72+0.2*Math.sin(ph.eye*9)) * Math.max(0.4,fog);
+      ctx.drawImage(IMG.phantom, cx-w/2, horizon-h*0.55, w, h);
+      ctx.restore(); return;
+    }
+    const w=size*0.5, h=size*1.05, x=cx-w/2, top=horizon-h*0.62;
+    ctx.save();
+    // dark hooded silhouette
+    ctx.globalAlpha = a*(0.8+0.15*Math.sin(ph.eye*9));
+    ctx.fillStyle = `rgba(5,3,8,${0.8*fog+0.12})`;
+    ctx.beginPath();
+    ctx.moveTo(cx, top);
+    ctx.quadraticCurveTo(x, top+h*0.45, x+w*0.14, top+h);
+    ctx.lineTo(x+w*0.86, top+h);
+    ctx.quadraticCurveTo(x+w, top+h*0.45, cx, top);
+    ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(cx, top+h*0.17, w*0.27, h*0.16, 0, 0, 6.28); ctx.fill(); // hood/head
+    // glowing eyes (additive, flickering)
+    ctx.globalCompositeOperation="lighter"; ctx.globalAlpha = a*flick;
+    const er=Math.max(1.4, w*0.07);
+    ctx.fillStyle="rgba(255,45,30,1)";
+    ctx.beginPath(); ctx.arc(cx-w*0.1, top+h*0.16, er, 0, 6.28); ctx.fill();
+    ctx.beginPath(); ctx.arc(cx+w*0.1, top+h*0.16, er, 0, 6.28); ctx.fill();
+    ctx.restore();
+  }
+
+  // a killable creature (fleshy crawler with glowing eyes), flashes white when hit
+  function drawEnemy(cx, horizon, size, dist, en) {
+    const fog = Math.max(0.25, 1 - dist/11);
+    if (imgOK(IMG.ghost)) {
+      const h=size*0.95, w=h*(IMG.ghost.naturalWidth/IMG.ghost.naturalHeight);
+      const y0=horizon - h*0.5 + Math.sin(en.wob)*h*0.03;
+      ctx.save(); ctx.globalAlpha=Math.max(0.45,fog);
+      ctx.drawImage(IMG.ghost, cx-w/2, y0, w, h);
+      if (en.hurt > 0) {   // hit flash: additively re-draw the sprite (brightens only its pixels)
+        ctx.globalCompositeOperation="lighter"; ctx.globalAlpha=0.85*(en.hurt/0.22);
+        ctx.drawImage(IMG.ghost, cx-w/2, y0, w, h);
+      }
+      ctx.restore(); return;
+    }
+    const h = size, w = size*0.82, top = horizon - h*0.5 + Math.sin(en.wob)*h*0.02, x = cx - w/2;
+    const flash = en.hurt > 0;
+    const body = flash ? "#ffffff" : `rgba(${(150*fog)|0},${(34*fog)|0},${(28*fog)|0},1)`;
+    const dark = flash ? "#ffdddd" : `rgba(${(92*fog)|0},${(16*fog)|0},${(14*fog)|0},1)`;
+    ctx.save();
+    ctx.fillStyle = body;
+    ctx.beginPath(); ctx.ellipse(cx, top+h*0.56, w*0.42, h*0.4, 0, 0, 6.28); ctx.fill();   // body
+    ctx.beginPath(); ctx.ellipse(cx, top+h*0.24, w*0.3, h*0.22, 0, 0, 6.28); ctx.fill();   // head
+    // horns
+    ctx.fillStyle = dark;
+    ctx.beginPath(); ctx.moveTo(cx-w*0.22, top+h*0.12); ctx.lineTo(cx-w*0.34, top-h*0.02); ctx.lineTo(cx-w*0.12, top+h*0.08); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(cx+w*0.22, top+h*0.12); ctx.lineTo(cx+w*0.34, top-h*0.02); ctx.lineTo(cx+w*0.12, top+h*0.08); ctx.closePath(); ctx.fill();
+    // eyes
+    ctx.fillStyle = flash ? "#aa0000" : `rgba(255,${(210*fog)|0},40,1)`;
+    const er = Math.max(1, w*0.055);
+    ctx.beginPath(); ctx.arc(cx-w*0.11, top+h*0.22, er, 0, 6.28); ctx.fill();
+    ctx.beginPath(); ctx.arc(cx+w*0.11, top+h*0.22, er, 0, 6.28); ctx.fill();
+    // maw
+    ctx.fillStyle = "#2a0000"; ctx.fillRect(cx-w*0.13, top+h*0.33, w*0.26, h*0.05);
+    ctx.restore();
+  }
+
+  // first-person weapon: pistol with bob + muzzle flash + crosshair
+  function drawWeapon() {
+    if (!CONFIG.combat) return;                 // no gun/crosshair in pure-puzzle mode
+    const bob = Math.abs(Math.sin(player.bob))*7;
+    const firing = muzzle > 0, gimg = firing ? IMG.gunFire : IMG.gun;
+    if (imgOK(gimg)) {
+      const gw = H*0.48, gh = gw*(gimg.naturalHeight/gimg.naturalWidth);   // sized by height → stable on widescreen
+      ctx.drawImage(gimg, W/2 - gw/2, H - gh + bob + 4, gw, gh);   // bottom-anchored, bobs
+    } else {
+      const gw = H*0.34, gh = H*0.26, gx = W/2 - gw/2, gy = H - gh + bob - 2;
+      if (muzzle > 0) { ctx.fillStyle = `rgba(255,${190+(muzzle*55|0)},70,${muzzle})`;
+        ctx.beginPath(); ctx.arc(W/2, gy+4, gw*0.5*muzzle+8, 0, 6.28); ctx.fill(); }
+      ctx.fillStyle = "#23242b"; ctx.fillRect(gx+gw*0.34, gy, gw*0.32, gh*0.5);
+      ctx.fillStyle = "#15161b"; ctx.fillRect(gx+gw*0.40, gy-2, gw*0.20, gh*0.5);
+      ctx.fillStyle = "#39301f"; ctx.fillRect(gx+gw*0.30, gy+gh*0.42, gw*0.40, gh*0.58);
+      ctx.fillStyle = "#8a6a4a";
+      ctx.beginPath(); ctx.ellipse(gx+gw*0.32, gy+gh*0.66, gw*0.12, gh*0.14, 0,0,6.28); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(gx+gw*0.68, gy+gh*0.66, gw*0.12, gh*0.14, 0,0,6.28); ctx.fill();
+    }
+    // crosshair
+    ctx.strokeStyle = "rgba(255,255,255,.6)"; ctx.lineWidth = 1.5; ctx.beginPath();
+    ctx.moveTo(W/2-9,H/2); ctx.lineTo(W/2-3,H/2); ctx.moveTo(W/2+3,H/2); ctx.lineTo(W/2+9,H/2);
+    ctx.moveTo(W/2,H/2-9); ctx.lineTo(W/2,H/2-3); ctx.moveTo(W/2,H/2+3); ctx.lineTo(W/2,H/2+9);
+    ctx.stroke();
+  }
+
+  // bottom status: health bar (left) + ammo (right)
+  function drawCombatHUD() {
+    if (!CONFIG.combat) return;                 // no HP/ammo HUD in pure-puzzle mode
+    const hp = Math.max(0, player.health), pad = 10, bw = Math.min(150, W*0.32), bh = 9, by = H-pad-bh;
+    // health bar
+    ctx.fillStyle = "rgba(0,0,0,0.5)"; ctx.fillRect(pad-2, by-2, bw+4, bh+4);
+    const hpFrac = hp/100;
+    ctx.fillStyle = hp>30 ? "#5dff7a" : "#ff5a3c";
+    ctx.fillRect(pad, by, bw*hpFrac, bh);
+    ctx.strokeStyle = "rgba(255,255,255,0.25)"; ctx.lineWidth=1; ctx.strokeRect(pad-2, by-2, bw+4, bh+4);
+    ctx.fillStyle = "#fff"; ctx.font = "700 11px Trebuchet MS, sans-serif"; ctx.textAlign="left";
+    ctx.fillText(t("hp") + " " + Math.ceil(hp), pad, by-6);
+    // ammo
+    ctx.textAlign="right"; ctx.font="900 18px Trebuchet MS, sans-serif";
+    ctx.fillStyle = player.ammo>0 ? "#ffc24b" : "#ff5a3c";
+    ctx.fillText(t("ammo") + " " + player.ammo, W-pad, H-pad-2);
+    ctx.textAlign="left";
+  }
+
+  // full-screen jumpscare face (drawn last, over everything)
+  function drawScare(){
+    const a = Math.min(1, scareT*7);                 // snap in, fade out at the tail
+    const lunge = 1 + (1 - scareT/SCARE_DUR)*0.5;     // lunges toward the player
+    if (imgOK(IMG.phantom)) {
+      ctx.save(); ctx.globalAlpha = a;
+      ctx.fillStyle="rgba(0,0,0,0.9)"; ctx.fillRect(0,0,W,H);
+      const ph=IMG.phantom, ih=H*1.15*lunge, iw=ih*(ph.naturalWidth/ph.naturalHeight);
+      ctx.drawImage(ph, W/2-iw/2, H*0.55-ih/2, iw, ih);
+      ctx.restore(); return;
+    }
+    ctx.save(); ctx.globalAlpha = a;
+    ctx.fillStyle="rgba(0,0,0,0.86)"; ctx.fillRect(0,0,W,H);
+    const cx=W/2, cy=H*0.52, fw=H*0.52*lunge, fh=H*0.66*lunge;
+    ctx.fillStyle="#c9cdb6";                          // pallid face
+    ctx.beginPath(); ctx.ellipse(cx,cy,fw*0.5,fh*0.5,0,0,6.28); ctx.fill();
+    ctx.fillStyle="#0a0a0a";                          // sunken eyes
+    ctx.beginPath(); ctx.ellipse(cx-fw*0.18, cy-fh*0.11, fw*0.14, fh*0.17,0,0,6.28); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(cx+fw*0.18, cy-fh*0.11, fw*0.14, fh*0.17,0,0,6.28); ctx.fill();
+    ctx.fillStyle="rgba(210,20,12,1)";                // red pupils
+    ctx.beginPath(); ctx.arc(cx-fw*0.18, cy-fh*0.09, fw*0.045,0,6.28); ctx.fill();
+    ctx.beginPath(); ctx.arc(cx+fw*0.18, cy-fh*0.09, fw*0.045,0,6.28); ctx.fill();
+    ctx.fillStyle="#080808";                          // gaping mouth
+    ctx.beginPath(); ctx.ellipse(cx, cy+fh*0.24, fw*0.17, fh*0.21,0,0,6.28); ctx.fill();
+    ctx.strokeStyle="rgba(120,10,8,0.8)"; ctx.lineWidth=Math.max(1,fw*0.02); // blood streaks from eyes
+    ctx.beginPath(); ctx.moveTo(cx-fw*0.18, cy+fh*0.04); ctx.lineTo(cx-fw*0.16, cy+fh*0.34);
+    ctx.moveTo(cx+fw*0.18, cy+fh*0.04); ctx.lineTo(cx+fw*0.2, cy+fh*0.3); ctx.stroke();
+    ctx.restore();
+  }
+
+  // ---------- HUD ----------
+  function fmt(t){ const m=Math.floor(t/60), s=Math.floor(t%60); return m+":"+(s<10?"0":"")+s; }
+  function updateHUD(){
+    elTime.textContent = fmt(timeLeft);
+    timeBox.classList.toggle("warn", timeLeft <= 15);
+    elClues.textContent = found + "/3";
+  }
+  function syncCodeHUD(){ codeSlots.forEach((s,i)=>{ s.textContent="_"; s.classList.remove("filled");
+    const hex = (clues && clues[i]) ? clues[i].col.hex : "";   // tint each slot by its clue colour
+    s.style.color=""; s.style.borderColor=hex; s.style.boxShadow=""; s.style.opacity = hex ? "0.65" : "1"; }); }
+  let toastT=0;
+  function showToast(msg){ toast.textContent=msg; toast.style.opacity="1"; toastT=2.2; }
+
+  // ---------- Loop ----------
+  function frame(t){
+    if (!running) return;
+    if (gamePaused) { lastT = t; requestAnimationFrame(frame); return; }   // frozen while paused
+    const dt = Math.min(0.05, (t-lastT)/1000 || 0); lastT = t;
+    update(dt);
+    if (!running) return;
+    updateHUD(); render(dt);
+    flashAlpha = Math.max(0, flashAlpha - dt*2.2);
+    fadeAlpha  = Math.max(0, fadeAlpha  - dt*1.5);
+    shakeT     = Math.max(0, shakeT - dt);
+    scareT     = Math.max(0, scareT - dt);
+    if (toastT>0){ toastT-=dt; if(toastT<=0) toast.style.opacity="0"; }
+    requestAnimationFrame(frame);
+  }
+
+  // ---------- Flow ----------
+  function startGame(diffName){
+    if (diffName && DIFF[diffName]) difficulty = diffName;
+    resize(); initTextures(); reset();
+    [startScreen,winScreen,loseScreen].forEach(s=>s.classList.add("hidden"));
+    if (isTouch) { touchUI.classList.add("on"); lookLayer.classList.add("on"); }
+    mapCanvas.classList.add("on"); muteBtn.classList.add("on"); quitBtn.classList.add("on"); pauseBtn.classList.add("on"); langBtn.classList.add("hidden");
+    gamePaused = false; pausedScreen.classList.add("hidden");
+    fadeAlpha = 1; flashAlpha = 0;   // cinematic fade-in from black
+    running = true; lastT = performance.now();
+    audio(); startMusic();           // unlock + start ambient soundtrack
+    track("start", { difficulty });
+    updateOrientationHint();
+    showToast(t("objFindClues"));    // onboarding: first objective
+    requestAnimationFrame(frame);
+  }
+  function hideInGameUI(){
+    touchUI.classList.remove("on"); lookLayer.classList.remove("on");
+    mapCanvas.classList.remove("on"); muteBtn.classList.remove("on"); quitBtn.classList.remove("on"); pauseBtn.classList.remove("on");
+    prompt.classList.remove("show"); langBtn.classList.remove("hidden");
+    gamePaused = false; pausedScreen.classList.add("hidden");
+    if (document.exitPointerLock) document.exitPointerLock();
+    updateOrientationHint();
+  }
+  // pause / resume (freezes the loop + audio)
+  function togglePause(){
+    if (!running || winning || keypad.classList.contains("show")) return;
+    gamePaused = !gamePaused;
+    pausedScreen.classList.toggle("hidden", !gamePaused);
+    if (cjsMusic) { try { cjsMusic.paused = gamePaused; } catch(e){} }
+    if (gamePaused) { try { actx && actx.suspend && actx.suspend(); } catch(e){} if (document.exitPointerLock) document.exitPointerLock(); }
+    else { try { actx && actx.resume && actx.resume(); } catch(e){} lastT = performance.now(); }
+  }
+  function endGame(won, reason){
+    running = false; hideKeypad(); stopMusic(); hideInGameUI();
+    if (won){
+      const elapsed = Math.max(0, Math.round(diff.time - timeLeft));   // escape time (lower = better)
+      lastShareTime = fmt(elapsed);
+      $("er-win-time").textContent = lastShareTime;
+      const key = difficulty + ":" + mode, prev = bestTimes[key];
+      const isRecord = (prev == null) || elapsed < prev;
+      if (isRecord) { bestTimes[key] = elapsed; saveBest(); }
+      const bestEl = $("er-win-best");
+      bestEl.textContent = isRecord ? t("record") : STR[lang].best(fmt(bestTimes[key]));
+      bestEl.classList.toggle("record", isRecord);
+      winScreen.classList.remove("hidden");
+      track("win", { elapsed, record:isRecord });
+    }
+    else {
+      $("er-lose-title").textContent = reason==="died" ? t("died") : t("timesUp");
+      $("er-lose-sub").textContent   = reason==="died" ? t("gotYou") : t("lockedIn");
+      loseScreen.classList.remove("hidden");
+      track("lose", { reason: reason || "time" });
+    }
+  }
+  // leave the game and return to the main menu
+  function quitToMenu(){
+    if (running) track("quit");
+    running = false; hideKeypad(); stopMusic(); hideInGameUI();
+    winScreen.classList.add("hidden"); loseScreen.classList.add("hidden");
+    startScreen.classList.remove("hidden");
+  }
+
+  document.querySelectorAll("#er-diff .diff").forEach(b => b.addEventListener("click", () => startGame(b.dataset.diff)));
+  $("er-again").addEventListener("click", () => startGame());
+  $("er-retry").addEventListener("click", () => startGame());
+  function applyVolume(){ if (masterGain) masterGain.gain.value = muted ? 0 : volume;
+    try { if (window.createjs && createjs.Sound) createjs.Sound.volume = muted ? 0 : volume; } catch(e){} }
+  muteBtn.addEventListener("click", () => {
+    muted = !muted; applyVolume();
+    muteBtn.textContent = muted ? "🔇" : "🔊";
+    muteBtn.classList.toggle("muted", muted);
+  });
+  volInput.addEventListener("input", () => {
+    volume = (+volInput.value)/100; muted = volume <= 0;
+    try { localStorage.setItem("er-vol", String(volume)); } catch(e){}
+    applyVolume(); muteBtn.textContent = muted ? "🔇" : "🔊"; muteBtn.classList.toggle("muted", muted);
+  });
+  // accessibility: reduce flashes / skip jumpscare
+  flashToggle.addEventListener("click", () => {
+    reduceFx = !reduceFx; flashToggle.setAttribute("aria-pressed", reduceFx ? "true" : "false");
+    try { localStorage.setItem("er-reduce", reduceFx ? "1" : "0"); } catch(e){}
+  });
+  // pause
+  pauseBtn.addEventListener("click", togglePause);
+  $("er-resume").addEventListener("click", () => { if (gamePaused) togglePause(); });
+  $("er-pause-menu").addEventListener("click", () => { gamePaused=false; pausedScreen.classList.add("hidden"); quitToMenu(); });
+  langBtn.addEventListener("click", () => {
+    lang = lang === "es" ? "en" : "es";
+    try { localStorage.setItem("er-lang", lang); } catch(e){}
+    applyLang();
+  });
+  quitBtn.addEventListener("click", quitToMenu);
+  $("er-book").addEventListener("click", () => track("cta_click", { from:"win" }));
+  $("er-book2").addEventListener("click", () => track("cta_click", { from:"lose" }));
+  $("er-win-art").addEventListener("error", () => $("er-win-art").classList.add("hidden"));
+  $("er-share").addEventListener("click", async () => {
+    const url = CONFIG.shareUrl || location.href, text = STR[lang].shareText(lastShareTime);
+    track("share", { time:lastShareTime });
+    try { if (navigator.share) { await navigator.share({ title:CONFIG.brand, text, url }); return; } } catch(e){ return; } // cancelled
+    try { await navigator.clipboard.writeText(text + " " + url);
+      const b=$("er-share"); b.textContent=t("shareCopied"); setTimeout(()=>{ b.textContent=t("share"); }, 1600);
+    } catch(e){}
+  });
+
+  // ---------- Loading screen (hides when art assets are ready, with a safety timeout) ----------
+  function initLoading(){
+    const el=$("er-loading"), fill=$("er-load-fill");
+    const imgs=[IMG.wall,IMG.door,IMG.ghost,IMG.phantom,IMG.gun,IMG.gunFire,IMG.chest].concat(IMG.fire);
+    const total=imgs.length; let done=0, hidden=false;
+    const hide=()=>{ if(hidden)return; hidden=true; el.classList.add("done"); setTimeout(()=>{ el.style.display="none"; }, 450); };
+    const upd=()=>{ fill.style.width=Math.round(done/total*100)+"%"; if(done>=total) hide(); };
+    imgs.forEach(im=>{ if(imgOK(im)) done++; else { im.addEventListener("load",()=>{done++;upd();}); im.addEventListener("error",()=>{done++;upd();}); } });
+    upd(); setTimeout(hide, 4000);
+  }
+
+  // ---------- Fullscreen + orientation ----------
+  function isFs(){ return document.fullscreenElement || document.webkitFullscreenElement; }
+  function toggleFullscreen(){
+    try {
+      if (!isFs()){
+        const p = (root.requestFullscreen || root.webkitRequestFullscreen).call(root);
+        if (p && p.then) p.then(()=>{ if (screen.orientation && screen.orientation.lock) screen.orientation.lock("landscape").catch(()=>{}); }).catch(()=>{});
+      } else {
+        const p = (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+        if (p && p.catch) p.catch(()=>{});
+      }
+    } catch(e){}
+  }
+  fullBtn.addEventListener("click", toggleFullscreen);
+  document.addEventListener("fullscreenchange", () => { resize(); updateOrientationHint(); });
+  document.addEventListener("webkitfullscreenchange", () => { resize(); updateOrientationHint(); });
+  function updateOrientationHint(){
+    const coarse = matchMedia("(pointer:coarse)").matches;
+    const portrait = window.innerHeight > window.innerWidth;
+    rotateHint.classList.toggle("on", coarse && portrait && !isFs() && !running);
+  }
+  window.addEventListener("orientationchange", () => setTimeout(()=>{ resize(); updateOrientationHint(); }, 200));
+
+  // External Webflow button hooks:
+  //   window.EscapeGame.start()  /  .stop()
+  //   window.dispatchEvent(new Event('escape:start'))
+  window.EscapeGame = { start: (d) => startGame(d), stop: () => endGame(false), config: CONFIG, difficulties: Object.keys(DIFF) };
+  window.addEventListener("escape:start", startGame);
+
+  // ---------- Touch ----------
+  const isTouch = matchMedia("(pointer: coarse)").matches;
+  const touch = { active:false, fx:0, fy:0, id:null, ox:0, oy:0 };
+  const stick = $("er-stick"), nub = stick.querySelector(".nub");
+  function sStart(e){ const t=e.changedTouches?e.changedTouches[0]:e; const r=stick.getBoundingClientRect();
+    touch.active=true; touch.ox=r.left+r.width/2; touch.oy=r.top+r.height/2; touch.id=t.identifier; e.preventDefault(); }
+  function sMove(e){ if(!touch.active)return; const ts=e.changedTouches||[e];
+    for(const t of ts){ if(touch.id!=null&&t.identifier!==touch.id)continue;
+      let dx=t.clientX-touch.ox, dy=t.clientY-touch.oy; const max=46; const d=Math.hypot(dx,dy)||1;
+      if(d>max){dx*=max/d;dy*=max/d;} touch.fx=dx/max; touch.fy=dy/max; nub.style.transform=`translate(${dx}px,${dy}px)`;
+    } e.preventDefault(); }
+  function sEnd(){ touch.active=false; touch.fx=touch.fy=0; nub.style.transform=""; }
+  stick.addEventListener("touchstart", sStart, {passive:false});
+  stick.addEventListener("touchmove", sMove, {passive:false});
+  stick.addEventListener("touchend", sEnd);
+  // right touch button: USE the door when near it, otherwise FIRE the gun
+  const useAction = () => { if (nearDoor) interact(); else shoot(); };
+  $("er-use").addEventListener("touchstart", (e)=>{ useAction(); e.preventDefault(); }, {passive:false});
+  $("er-use").addEventListener("click", useAction);
+
+  // touch look layer: drag to turn the view, tap (no drag) to shoot/use
+  let lookId=null, lookX=0, lookMoved=false;
+  lookLayer.addEventListener("touchstart", (e)=>{ if(lookId!==null) return;
+    const t=e.changedTouches[0]; lookId=t.identifier; lookX=t.clientX; lookMoved=false; e.preventDefault();
+  }, {passive:false});
+  lookLayer.addEventListener("touchmove", (e)=>{
+    for(const t of e.changedTouches){ if(t.identifier!==lookId) continue;
+      const dx=t.clientX-lookX; lookX=t.clientX;
+      if(Math.abs(dx)>2) lookMoved=true;
+      yawVel += dx*0.006;
+    } e.preventDefault();
+  }, {passive:false});
+  lookLayer.addEventListener("touchend", (e)=>{
+    for(const t of e.changedTouches){ if(t.identifier!==lookId) continue;
+      lookId=null; if(!lookMoved) useAction();
+    }
+  });
+
+  // ---------- Init ----------
+  // game modes
+  try { const sm = localStorage.getItem("er-mode"); if (sm && MODES[sm]) mode = sm; } catch(e){}
+  if (CONFIG.showModes) {
+    document.querySelectorAll(".er-mode").forEach(b => b.addEventListener("click", () => selectMode(b.dataset.mode)));
+    selectMode(mode);   // apply flags + highlight + help text
+  } else {
+    $("er-modes").style.display = "none"; $("er-mode-label").style.display = "none";
+  }
+  loadBest();
+  // restore accessibility / audio options
+  let rf=null; try { rf = localStorage.getItem("er-reduce"); } catch(e){}
+  reduceFx = rf!=null ? (rf==="1") : !!CONFIG.reduceFlashes;
+  flashToggle.setAttribute("aria-pressed", reduceFx ? "true" : "false");
+  let sv=null; try { sv = localStorage.getItem("er-vol"); } catch(e){}
+  volume = sv!=null ? Math.max(0, Math.min(1, +sv)) : CONFIG.volume;
+  volInput.value = Math.round(volume*100);
+  muted = volume <= 0;
+  muteBtn.textContent = muted ? "🔇" : "🔊"; muteBtn.classList.toggle("muted", muted);
+  applyLang();
+  resize();
+  updateOrientationHint();
+  initLoading();
+})();
+</script>
+</body>
+</html>
